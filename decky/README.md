@@ -1,18 +1,30 @@
 # DeckTune for Decky Loader
 
 A Decky Loader plugin for the Steam Deck. Open it from the Quick Access menu while a game is
-running and tap **Max Battery**, **Optimal** or **Max Performance**. DeckTune then sets Steam's
-own per-game Performance settings, and Steam keeps them for that game:
+running and tap **Max Battery**, **Optimal** or **Max Performance**. DeckTune then sets:
 
-- refresh rate (moved to one the frame limit divides evenly, within the screen's range)
-- frame limit
-- TDP limit
-- scaling filter and FSR sharpness
-- half-rate shading
+- **TDP and GPU clock**, directly in the Deck's power controls, the way SimpleDeckyTDP does
+  (`/sys/class/hwmon/*/power*_cap` for the amdgpu hwmon, and `pp_od_clk_voltage`). The backend
+  runs as root for this. While the game runs, DeckTune holds them: if anything else (Steam's own
+  TDP slider, say) changes the TDP, it is put back within a few seconds. When the game closes, the
+  previous values come back; when it starts again, DeckTune's come back too.
+- **Frame limit, refresh rate, scaling filter, FSR sharpness and half-rate shading**, in Steam's
+  per-game Performance profile. The refresh rate is moved to one the frame limit divides evenly,
+  within the screen's range.
+
+Steam's Performance API is undocumented, so DeckTune builds its messages with Steam's own protobuf
+classes (found by their field accessors), reads back what Steam reports, and only says "applied"
+for what Steam confirms. The **Right now** section shows the TDP, GPU clock and Steam's frame limit
+and refresh rate as they are. Everything DeckTune sends and gets back is logged to
+`~/homebrew/logs/DeckTune/`.
+
+Don't let another TDP plugin (SimpleDeckyTDP, PowerTools) control the same game: both would hold
+their own TDP.
 
 The plugin also lists what you set yourself: the game's own graphics options, the GPU clock and
 the Proton version. It can use the preset's launch options for you, after asking, and put your
-own launch options back. **Reset to Steam's defaults** clears the game's Performance settings.
+own launch options back. **Reset to Steam's defaults** clears the game's Performance settings and
+lets go of the TDP and GPU clock.
 
 Under **New games**, DeckTune can apply a preset you pick automatically the first time a game
 it hasn't set yet starts.

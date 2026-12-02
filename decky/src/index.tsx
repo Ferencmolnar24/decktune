@@ -15,10 +15,15 @@ import { definePlugin, toaster } from '@decky/api';
 import { useEffect, useState, type ReactNode } from 'react';
 import { PROFILE_KINDS, type DeckProfile, type GameProfiles, type ProfileKind } from './shared/profiles';
 import {
-  batteryText, DECK_NAME, deltaFor, expectedFps, KIND_LABEL, launchOptionsFor, planFor, planSummary, presetsFor, SITE, type DeckId,
+  batteryText, DECK_NAME, deltaFor, expectedFps, KIND_LABEL, launchOptionsFor, planFor, presetsFor, SITE, type DeckId, type DeckPlan,
 } from './plan';
-import { applyToSteam, perfAvailable, resetSteam } from './perf';
-import { loadDevice, loadGame, loadSettings, updateSettings, useDevice, useSettings, type Settings } from './store';
+import {
+  applyToSteam, log, onSteamState, perfAvailable, resetSteam, steamState, stopWatchingSteamState, watchSteamState, type SteamResult,
+} from './steam';
+import {
+  clearPower, getPower, loadDevice, loadGame, loadSettings, setPower, updateSettings, useDevice, useSettings,
+  type PowerReadout, type PowerResult, type Settings,
+} from './store';
 
 interface RunningGame { appId: number; name: string }
 
@@ -39,9 +44,51 @@ function useRunningGame(): RunningGame | null {
   return game;
 }
 
-async function apply(game: RunningGame, device: DeckId, profile: DeckProfile, kind: ProfileKind) {
-  await applyToSteam(game.appId, deltaFor(planFor(profile, device)));
-  await updateSettings((s) => ({ ...s, applied: { ...s.applied, [game.appId]: kind } }));
+interface Outcome { plan: DeckPlan; power: PowerResult; steam: SteamResult | 'failed' }
+
+// TDP and GPU clock go through the backend, straight to the Deck's power controls (as
+// SimpleDeckyTDP does); frame limit, refresh rate and scaling go to Steam's per-game profile.
+async function apply(game: RunningGame, device: DeckId, profile: DeckProfile, kind: ProfileKind): Promise<Outcome> {
+  const plan = planFor(profile, device);
+  const target = { tdp: plan.tdpWatts, gpu: profile.GpuClockMhz > 0 ? profile.GpuClockMhz : 0 };
+  const power = await setPower(target.tdp, target.gpu).catch((e): PowerResult => ({ tdp: null, gpu: null, errors: [String(e)] }));
+  let steam: Outcome['steam'];
+  try {
+    steam = await applyToSteam(game.appId, deltaFor(plan));
+  } catch (e) {
+    log(`Steam apply failed: ${e}`);
+    steam = 'failed';
+  }
+  log(`Applied ${kind} to ${game.appId}: power ${JSON.stringify(power)}, Steam ${JSON.stringify(steam)}`);
+  await updateSettings((s) => ({ ...s, applied: { ...s.applied, [game.appId]: kind }, power: { ...s.power, [game.appId]: target } }));
+  return { plan, power, steam };
+}
+
+// Says what really took effect, never more.
+function report(kind: ProfileKind, name: string, { plan, power, steam }: Outcome, auto = false) {
+  const set = [power.tdp ? `${power.tdp} W TDP` : null, power.gpu ? `GPU ${power.gpu} MHz` : null].filter(Boolean).join(', ');
+  const steamPart = `${plan.fpsLimit > 0 ? `${plan.fpsLimit} fps` : 'no fps limit'} at ${plan.refreshHz} Hz`;
+  const title = `${auto ? 'DeckTune: ' : ''}${KIND_LABEL[kind]}`;
+  const problems = power.errors.length ? ` Couldn't set: ${power.errors.join(', ')}.` : '';
+  if (steam === 'failed' || steam.status === 'rejected') {
+    toaster.toast({ title: `${title} partly applied`, body: `${set ? `${set} set. ` : ''}Steam didn't take ${steamPart}: set it in Performance.${problems}` });
+  } else if (steam.status === 'confirmed') {
+    toaster.toast({ title: `${title} applied`, body: `${name}: ${steamPart}${set ? `, ${set}` : ''}.${problems}` });
+  } else {
+    toaster.toast({ title: `${title} applied`, body: `${set ? `${set} set. ` : ''}Check Performance shows ${steamPart}.${problems}` });
+  }
+}
+
+// Holds the TDP and GPU clock DeckTune set for this game, or lets go when it has none.
+async function holdPowerFor(appId: number | null) {
+  const s = await loadSettings();
+  const target = appId != null ? s.power[appId] : undefined;
+  try {
+    if (target) await setPower(target.tdp, target.gpu);
+    else await clearPower();
+  } catch (e) {
+    log(`holdPowerFor ${appId}: ${e}`);
+  }
 }
 
 const openSite = (path: string) => {
@@ -73,17 +120,16 @@ function Content() {
       </PanelSection>
     );
   }
-  if (!perfAvailable()) {
-    return <PanelSection><Note>This version of Steam doesn't let plugins change performance settings. Update SteamOS and try again.</Note></PanelSection>;
-  }
-
   return (
     <>
+      {!perfAvailable() && (
+        <PanelSection><Note>This version of Steam doesn't let plugins change its Performance settings, so DeckTune sets the TDP and GPU clock only. Set the frame limit and refresh rate by hand.</Note></PanelSection>
+      )}
       {game
         ? <GamePresets key={game.appId} game={game} device={device.model} settings={settings} />
         : (
           <PanelSection title="No game running">
-            <Note>Start a game, then open DeckTune here to apply its preset. Steam keeps it for that game.</Note>
+            <Note>Start a game, then open DeckTune here to apply its preset. DeckTune remembers it for that game.</Note>
           </PanelSection>
         )}
       <AutoApply settings={settings} />
@@ -128,11 +174,12 @@ function GamePresets({ game, device, settings }: { game: RunningGame; device: De
   const onApply = async (kind: ProfileKind) => {
     setBusy(true);
     try {
-      await apply(game, device, set[kind], kind);
+      const outcome = await apply(game, device, set[kind], kind);
       setViewing(kind);
-      toaster.toast({ title: `${KIND_LABEL[kind]} applied`, body: `${game.name}: ${planSummary(planFor(set[kind], device))}` });
-    } catch {
-      toaster.toast({ title: 'DeckTune', body: "Couldn't change Steam's performance settings. Try again, or set them by hand." });
+      report(kind, game.name, outcome);
+    } catch (e) {
+      log(`Apply failed: ${e}`);
+      toaster.toast({ title: 'DeckTune', body: "Couldn't apply the preset. Try again, or set it by hand." });
     } finally {
       setBusy(false);
     }
@@ -154,8 +201,9 @@ function GamePresets({ game, device, settings }: { game: RunningGame; device: De
             </ButtonItem>
           </PanelSectionRow>
         ))}
-        <Note>Applying sets Steam's own per-game Performance settings, so they stay with this game. Battery times are estimates.</Note>
+        <Note>DeckTune sets the TDP and GPU clock itself while this game runs, and the frame limit, refresh rate and scaling in Steam's per-game profile. Battery times are estimates.</Note>
       </PanelSection>
+      <RightNow appId={game.appId} />
       <Details game={game} device={device} profile={set[viewing]} kind={viewing} onKind={setViewing} settings={settings} />
     </>
   );
@@ -204,11 +252,13 @@ function Details({ game, device, profile, kind, onKind, settings }: {
       strOKButtonText="Reset"
       onOK={async () => {
         try {
-          await resetSteam(game.appId);
+          await clearPower();
           await updateSettings((s) => {
             const { [game.appId]: _, ...rest } = s.applied;
-            return { ...s, applied: rest };
+            const { [game.appId]: __, ...power } = s.power;
+            return { ...s, applied: rest, power };
           });
+          await resetSteam(game.appId);
           toaster.toast({ title: 'Back to Steam defaults', body: game.name });
         } catch {
           toaster.toast({ title: 'DeckTune', body: "Couldn't reset Steam's performance settings." });
@@ -229,18 +279,16 @@ function Details({ game, device, profile, kind, onKind, settings }: {
       </PanelSectionRow>
       <Note>{profile.Notes}</Note>
 
-      <PanelSectionRow><Field label="Steam sets" focusable={false} bottomSeparator="none" /></PanelSectionRow>
+      <PanelSectionRow><Field label="DeckTune sets" focusable={false} bottomSeparator="none" /></PanelSectionRow>
       <PanelSectionRow><Field label="Refresh rate" focusable={false}>{plan.refreshHz} Hz</Field></PanelSectionRow>
       <PanelSectionRow><Field label="Frame limit" focusable={false}>{plan.fpsLimit > 0 ? `${plan.fpsLimit} fps` : 'Off'}</Field></PanelSectionRow>
       <PanelSectionRow><Field label="TDP limit" focusable={false}>{plan.tdpWatts > 0 ? `${plan.tdpWatts} W` : 'Off'}</Field></PanelSectionRow>
+      <PanelSectionRow><Field label="GPU clock" focusable={false}>{profile.GpuClockMhz > 0 ? `${profile.GpuClockMhz} MHz` : 'Automatic'}</Field></PanelSectionRow>
       <PanelSectionRow><Field label="Scaling" focusable={false}>{plan.scalingLabel}</Field></PanelSectionRow>
       <PanelSectionRow><Field label="Half-rate shading" focusable={false}>{plan.halfRateShading ? 'On' : 'Off'}</Field></PanelSectionRow>
       {plan.adjusted && <Note>{plan.adjusted}</Note>}
 
       <PanelSectionRow><Field label="Set these yourself" focusable={false} bottomSeparator="none" /></PanelSectionRow>
-      {profile.GpuClockMhz > 0 && (
-        <PanelSectionRow><Field label="GPU clock" focusable={false} description="Optional: Performance › Advanced view">{profile.GpuClockMhz} MHz</Field></PanelSectionRow>
-      )}
       {profile.ProtonVersion && !/^default/i.test(profile.ProtonVersion) && (
         <PanelSectionRow><Field label="Compatibility" focusable={false} description="Game properties › Compatibility">{profile.ProtonVersion}</Field></PanelSectionRow>
       )}
@@ -265,6 +313,41 @@ function Details({ game, device, profile, kind, onKind, settings }: {
 
       <PanelSectionRow><ButtonItem layout="below" onClick={() => openSite(`/game/${game.appId}`)}>Open on DeckTune</ButtonItem></PanelSectionRow>
       <PanelSectionRow><ButtonItem layout="below" onClick={reset}>Reset to Steam's defaults</ButtonItem></PanelSectionRow>
+    </PanelSection>
+  );
+}
+
+// What's in effect now, read back from the Deck and from Steam, so a preset can be checked.
+function RightNow({ appId }: { appId: number }) {
+  const [state, setState] = useState(steamState);
+  const [power, setPowerState] = useState<PowerReadout | null>(null);
+  useEffect(() => {
+    const off = onSteamState(setState);
+    const read = () => void getPower().then(setPowerState, () => {});
+    read();
+    const timer = setInterval(read, 2000);
+    return () => {
+      off();
+      clearInterval(timer);
+    };
+  }, []);
+  const perApp = state?.perApp;
+  const ours = state && (state.activeProfileGameId === String(appId) || state.currentGameId === String(appId));
+  const tdp = power?.caps.length ? `${power.caps[0]} W` : 'Unknown';
+  const gpu = power?.gpuLevel === 'manual' ? 'Fixed' : power?.gpuLevel ? 'Automatic' : 'Unknown';
+  return (
+    <PanelSection title="Right now">
+      <PanelSectionRow><Field label="TDP" focusable={false}>{tdp}</Field></PanelSectionRow>
+      <PanelSectionRow><Field label="GPU clock" focusable={false}>{gpu}</Field></PanelSectionRow>
+      {perApp ? (
+        <>
+          <PanelSectionRow><Field label="Steam frame limit" focusable={false}>{perApp.fpsLimitEnabled ? `${perApp.fpsLimit ?? '?'} fps` : 'Off'}</Field></PanelSectionRow>
+          <PanelSectionRow><Field label="Steam refresh rate" focusable={false}>{perApp.refreshHz ? `${perApp.refreshHz} Hz` : 'Default'}</Field></PanelSectionRow>
+          <PanelSectionRow><Field label="Per-game profile" focusable={false}>{perApp.perGameProfile ? 'On' : 'Off'}{ours ? '' : ' (another game)'}</Field></PanelSectionRow>
+        </>
+      ) : (
+        <Note>Steam hasn't reported its Performance settings to DeckTune; check them in the Performance tab.</Note>
+      )}
     </PanelSection>
   );
 }
@@ -298,7 +381,7 @@ function AutoApply({ settings }: { settings: Settings }) {
 // that DeckTune hasn't set before.
 async function autoApply(appId: number) {
   const s = await loadSettings();
-  if (!s.auto || s.applied[appId] || !perfAvailable()) return;
+  if (!s.auto || s.applied[appId]) return;
   const { model } = await loadDevice();
   if (!model) return;
   const data = await loadGame(appId).catch(() => null);
@@ -308,10 +391,9 @@ async function autoApply(appId: number) {
   await new Promise((r) => setTimeout(r, 3000));
   const name = Router.MainRunningApp?.display_name ?? data!.name;
   try {
-    await apply({ appId, name }, model, found.stored.profiles[s.autoKind], s.autoKind);
-    toaster.toast({ title: `DeckTune: ${KIND_LABEL[s.autoKind]} applied`, body: `${name}. Change it in DeckTune's menu.` });
-  } catch {
-    // Nothing to undo; the menu still offers the presets.
+    report(s.autoKind, name, await apply({ appId, name }, model, found.stored.profiles[s.autoKind], s.autoKind), true);
+  } catch (e) {
+    log(`Auto-apply failed: ${e}`);
   }
 }
 
@@ -324,9 +406,20 @@ function Icon() {
 }
 
 export default definePlugin(() => {
+  watchSteamState();
   const lifetime = SteamClient.GameSessions.RegisterForAppLifetimeNotifications((n) => {
-    if (n.bRunning) void autoApply(n.unAppID);
+    if (n.bRunning) {
+      void holdPowerFor(n.unAppID).then(() => autoApply(n.unAppID));
+    } else {
+      // Steam updates its running app a moment after the notification.
+      setTimeout(() => {
+        const running = Router.MainRunningApp;
+        void holdPowerFor(running ? Number(running.appid) : null);
+      }, 1500);
+    }
   });
+  const running = Router.MainRunningApp;
+  void holdPowerFor(running ? Number(running.appid) : null);
 
   return {
     name: 'DeckTune',
@@ -335,6 +428,7 @@ export default definePlugin(() => {
     icon: <Icon />,
     onDismount() {
       lifetime.unregister();
+      stopWatchingSteamState();
     },
   };
 });

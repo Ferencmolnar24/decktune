@@ -1,5 +1,12 @@
-# DeckTune's backend: which Steam Deck this is, and the plugin's few settings. Everything that
-# changes Steam's performance settings happens in the frontend, through Steam's own API.
+# DeckTune's backend. It runs as root (plugin.json "flags": ["root"]) and:
+#   - says which Steam Deck this is;
+#   - keeps the plugin's settings;
+#   - sets the TDP and GPU clock directly in the kernel's power controls, the way SimpleDeckyTDP
+#     does, and holds them there while a DeckTune preset is active: Steam's own TDP slider can
+#     write over them, so a short loop puts them back;
+#   - writes the frontend's diagnostics to the plugin log (~/homebrew/logs/DeckTune/).
+import asyncio
+import glob
 import json
 import os
 
@@ -9,18 +16,68 @@ DMI_PRODUCT = "/sys/class/dmi/id/product_name"
 # Valve's board names: Jupiter is the LCD model, Galileo the OLED.
 MODELS = {"Jupiter": "lcd", "Galileo": "oled"}
 
+HWMON = "/sys/class/hwmon"
+DRM = "/sys/class/drm"
+TDP_RANGE = (3, 15)  # watts, Steam's own slider range
+GPU_RANGE = (200, 1600)  # MHz, the Deck's GPU (SimpleDeckyTDP uses the same)
+ENFORCE_SECONDS = 3
+
 
 def settings_path() -> str:
     return os.path.join(decky.DECKY_PLUGIN_SETTINGS_DIR, "settings.json")
 
 
-class Plugin:
-    async def get_device(self) -> dict:
+def power_cap_paths() -> list:
+    """power1_cap (sustained) and power2_cap (boost) of the APU's amdgpu hwmon, in microwatts."""
+    paths = []
+    for hwmon in sorted(glob.glob(os.path.join(HWMON, "hwmon*"))):
         try:
-            with open(DMI_PRODUCT, encoding="utf-8") as f:
-                product = f.read().strip()
+            with open(os.path.join(hwmon, "name"), encoding="utf-8") as f:
+                name = f.read().strip()
         except OSError:
-            product = ""
+            continue
+        if name == "amdgpu":
+            paths += sorted(glob.glob(os.path.join(hwmon, "power*_cap")))
+    return paths
+
+
+def gpu_paths():
+    level = sorted(glob.glob(os.path.join(DRM, "card?", "device", "power_dpm_force_performance_level")))
+    clock = sorted(glob.glob(os.path.join(DRM, "card?", "device", "pp_od_clk_voltage")))
+    return (level[0] if level else None, clock[0] if clock else None)
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def write(path, value) -> bool:
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(str(value))
+        return True
+    except OSError as e:
+        decky.logger.error(f"write {value!r} to {path}: {e}")
+        return False
+
+
+def clamp(v, lo, hi):
+    return max(lo, min(hi, int(round(v))))
+
+
+class Plugin:
+    target = None  # {"tdp": watts or 0, "gpu": MHz or 0} while a preset is held
+    original_caps = None  # what the caps were before DeckTune changed them
+    enforce_task = None
+
+    # ── device and settings ──
+
+    async def get_device(self) -> dict:
+        product = read(DMI_PRODUCT) or ""
         return {"model": MODELS.get(product), "product": product}
 
     async def get_settings(self) -> dict:
@@ -40,8 +97,88 @@ class Plugin:
         os.replace(tmp, path)
         return True
 
+    async def log(self, message: str):
+        decky.logger.info(f"[frontend] {message}")
+
+    # ── TDP and GPU clock ──
+
+    def _apply_target(self) -> dict:
+        result = {"tdp": None, "gpu": None, "errors": []}
+        if self.target is None:
+            return result
+        tdp, gpu = self.target["tdp"], self.target["gpu"]
+        caps = power_cap_paths()
+        if tdp:
+            if not caps:
+                result["errors"].append("no TDP control found")
+            else:
+                if self.original_caps is None:
+                    self.original_caps = {p: read(p) for p in caps}
+                ok = all([write(p, tdp * 1_000_000) for p in caps])
+                result["tdp"] = tdp if ok else None
+                if not ok:
+                    result["errors"].append("couldn't write the TDP")
+        level, clock = gpu_paths()
+        if gpu:
+            if not (level and clock):
+                result["errors"].append("no GPU clock control found")
+            else:
+                ok = write(level, "manual") and write(clock, f"s 0 {gpu}") and write(clock, f"s 1 {gpu}") and write(clock, "c")
+                result["gpu"] = gpu if ok else None
+                if not ok:
+                    result["errors"].append("couldn't set the GPU clock")
+        elif level and read(level) == "manual":
+            write(level, "auto")
+        return result
+
+    async def set_power(self, tdp: float, gpu: float) -> dict:
+        """Hold a TDP (watts, 0 = leave alone) and a fixed GPU clock (MHz, 0 = automatic)."""
+        self.target = {
+            "tdp": clamp(tdp, *TDP_RANGE) if tdp and tdp > 0 else 0,
+            "gpu": clamp(gpu, *GPU_RANGE) if gpu and gpu > 0 else 0,
+        }
+        result = self._apply_target()
+        decky.logger.info(f"set_power {self.target}: {result}")
+        return result
+
+    async def clear_power(self) -> bool:
+        """Stop holding a preset: caps back to what they were, GPU clock back to automatic."""
+        self.target = None
+        if self.original_caps:
+            for path, value in self.original_caps.items():
+                if value:
+                    write(path, value)
+        self.original_caps = None
+        level, _ = gpu_paths()
+        if level and read(level) == "manual":
+            write(level, "auto")
+        decky.logger.info("clear_power")
+        return True
+
+    async def get_power(self) -> dict:
+        caps = power_cap_paths()
+        level, _ = gpu_paths()
+        watts = [round(int(v) / 1_000_000, 1) for v in (read(p) for p in caps) if v and v.isdigit()]
+        return {"caps": watts, "gpuLevel": read(level) if level else None, "target": self.target}
+
+    async def _enforce(self):
+        warned = False
+        while True:
+            await asyncio.sleep(ENFORCE_SECONDS)
+            if not self.target or not self.target["tdp"]:
+                continue
+            want = str(self.target["tdp"] * 1_000_000)
+            if any(read(p) != want for p in power_cap_paths()):
+                if not warned:
+                    decky.logger.info("TDP was changed outside DeckTune (Steam's slider?); putting it back")
+                    warned = True
+                self._apply_target()
+
     async def _main(self):
-        decky.logger.info("DeckTune loaded")
+        self.enforce_task = asyncio.get_event_loop().create_task(self._enforce())
+        decky.logger.info(f"DeckTune loaded; TDP controls: {power_cap_paths()}, GPU: {gpu_paths()}")
 
     async def _unload(self):
-        pass
+        if self.enforce_task:
+            self.enforce_task.cancel()
+        await self.clear_power()

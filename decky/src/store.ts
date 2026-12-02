@@ -13,13 +13,22 @@ export interface Settings {
   autoKind: ProfileKind;
   // A game's launch options from before DeckTune replaced them, to put back.
   launchBackup: Record<string, string>;
+  // The TDP (W) and fixed GPU clock (MHz, 0 = automatic) the backend holds while each game runs.
+  power: Record<string, PowerTarget>;
 }
 
-const DEFAULTS: Settings = { applied: {}, auto: false, autoKind: 'Optimal', launchBackup: {} };
+export interface PowerTarget { tdp: number; gpu: number }
+export interface PowerResult { tdp: number | null; gpu: number | null; errors: string[] }
+export interface PowerReadout { caps: number[]; gpuLevel: string | null; target: PowerTarget | null }
+
+const DEFAULTS: Settings = { applied: {}, auto: false, autoKind: 'Optimal', launchBackup: {}, power: {} };
 
 const getSettings = callable<[], Partial<Settings>>('get_settings');
 const setSettings = callable<[settings: Settings], boolean>('set_settings');
 const getDevice = callable<[], { model: DeckId | null; product: string }>('get_device');
+export const setPower = callable<[tdp: number, gpu: number], PowerResult>('set_power');
+export const clearPower = callable<[], boolean>('clear_power');
+export const getPower = callable<[], PowerReadout>('get_power');
 
 let settings: Settings | null = null;
 let loading: Promise<Settings> | null = null;
@@ -28,7 +37,7 @@ const listeners = new Set<(s: Settings) => void>();
 export function loadSettings(): Promise<Settings> {
   if (settings) return Promise.resolve(settings);
   loading ??= getSettings()
-    .then((s) => ({ ...DEFAULTS, ...s }))
+    .then((s) => ({ ...DEFAULTS, ...s, power: { ...(s.power ?? {}) } }))
     .catch(() => ({ ...DEFAULTS }))
     .then((s) => (settings = s));
   return loading;

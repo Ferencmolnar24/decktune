@@ -187,9 +187,10 @@ function DeckyPlugin() {
     <section className="flex flex-col gap-4">
       <SectionHeader icon="gamepad-2" title="Apply presets on your Deck" subtitle="The DeckTune plugin for Decky Loader sets them in one tap" />
       <p className="text-muted-foreground max-w-3xl">
-        The plugin shows the running game's three presets in Quick Access. Tapping one sets Steam's own per-game Performance
-        settings: refresh rate, frame limit, TDP, scaling and half-rate shading. It lists the in-game options to set yourself,
-        can use the preset's launch options after asking, and can apply a preset automatically when a new game starts.
+        The plugin shows the running game's three presets in Quick Access. Tapping one sets the TDP and GPU clock directly
+        (and holds them while the game runs), and the frame limit, refresh rate, scaling and half-rate shading in Steam's
+        per-game Performance settings. It lists the in-game options to set yourself, can use the preset's launch options
+        after asking, and can apply a preset automatically when a new game starts.
       </p>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {steps.map((s, i) => (

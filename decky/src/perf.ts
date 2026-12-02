@@ -88,24 +88,16 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(s);
 }
 
-export function perfAvailable(): boolean {
-  return typeof SteamClient !== 'undefined' && typeof SteamClient.System?.Perf?.UpdateSettings === 'function';
-}
-
-async function send(bytes: Uint8Array) {
-  if (!perfAvailable()) throw new Error('This Steam version has no performance settings to change.');
-  await SteamClient.System.Perf.UpdateSettings(toBase64(bytes));
-}
-
-const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-// Turns on the game's own profile first, so the values land in it rather than in the global one.
-export async function applyToSteam(appId: number, delta: PerAppDelta) {
-  await send(encodeUpdate(appId, { perApp: { perGameProfile: true } }));
-  await pause(200);
-  await send(encodeUpdate(appId, { perApp: delta }));
-}
-
-export async function resetSteam(appId: number) {
-  await send(encodeUpdate(appId, { reset: true }));
-}
+// The protobuf field name behind each delta key, for Steam's own message classes (steam.ts).
+export const FIELD_NAMES: Record<keyof PerAppDelta, string> = {
+  fpsLimit: 'fps_limit',
+  halfRateShading: 'is_variable_resolution_enabled',
+  tdpLimit: 'tdp_limit',
+  fsrSharpness: 'fsr_sharpness',
+  fpsLimitEnabled: 'is_fps_limit_enabled',
+  tdpLimitEnabled: 'is_tdp_limit_enabled',
+  refreshHz: 'display_refresh_manual_hz',
+  perGameProfile: 'is_game_perf_profile_enabled',
+  scalingFilter: 'split_scaling_filter',
+  scalingScaler: 'split_scaling_scaler',
+};
