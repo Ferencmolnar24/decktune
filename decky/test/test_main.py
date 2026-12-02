@@ -11,6 +11,14 @@ tmp = tempfile.mkdtemp()
 decky = types.ModuleType("decky")
 decky.DECKY_PLUGIN_SETTINGS_DIR = os.path.join(tmp, "settings")
 decky.logger = logging.getLogger("decky")
+emitted = []
+
+
+async def emit(event, *args):
+    emitted.append((event, *args))
+
+
+decky.emit = emit
 sys.modules["decky"] = decky
 sys.path.insert(0, os.path.join(here, ".."))
 import main  # noqa: E402
@@ -78,7 +86,7 @@ readout = run(p.get_power())
 assert readout["caps"] == [8.0, 8.0] and readout["gpuLevel"] == "auto", readout
 
 
-# The hold: something else changes the cap, the loop puts it back.
+# Just after applying, an outside change is Steam's, and is put back.
 async def hold():
     main.ENFORCE_SECONDS = 0.05
     task = asyncio.create_task(p._enforce())
@@ -88,7 +96,22 @@ async def hold():
 
 
 run(hold())
-assert get(os.path.join(apu, "power1_cap")) == "8000000", "the held TDP is restored"
+assert get(os.path.join(apu, "power1_cap")) == "8000000", "the held TDP is restored during the grace period"
+assert emitted == []
+
+# Later, an outside change is the player's: DeckTune keeps their value and lets go.
+p.held_since -= main.GRACE_SECONDS + 1
+put(os.path.join(apu, "power1_cap"), "12000000")
+run(p.check_hold())
+assert get(os.path.join(apu, "power1_cap")) == "12000000", "the player's TDP stays"
+assert p.target is None and p.original_caps is None
+assert emitted == [("power_released", 12.0)], emitted
+run(p.check_hold())
+assert len(emitted) == 1, "nothing more once released"
+run(p.clear_power())
+assert get(os.path.join(apu, "power1_cap")) == "12000000", "clearing after a release doesn't undo the player's TDP"
+put(os.path.join(apu, "power1_cap"), "15000000")
+put(os.path.join(apu, "power2_cap"), "15000000")
 
 # Letting go puts back what was there before DeckTune.
 run(p.set_power(10, 1100))

@@ -84,8 +84,9 @@ export function deltaFor(plan: DeckPlan): PerAppDelta {
     refreshHz: plan.refreshHz,
     fpsLimitEnabled: plan.fpsLimit > 0,
     ...(plan.fpsLimit > 0 ? { fpsLimit: plan.fpsLimit } : {}),
-    tdpLimitEnabled: plan.tdpWatts > 0,
-    ...(plan.tdpWatts > 0 ? { tdpLimit: plan.tdpWatts } : {}),
+    // DeckTune sets the TDP itself (the backend). Steam's own per-game TDP limit stays off, or Steam
+    // would force its value at every launch, even after the player takes the TDP back.
+    tdpLimitEnabled: false,
     halfRateShading: plan.halfRateShading,
     scalingFilter: plan.filter,
     scalingScaler: plan.scaler,

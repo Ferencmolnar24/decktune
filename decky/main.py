@@ -2,13 +2,15 @@
 #   - says which Steam Deck this is;
 #   - keeps the plugin's settings;
 #   - sets the TDP and GPU clock directly in the kernel's power controls, the way SimpleDeckyTDP
-#     does, and holds them there while a DeckTune preset is active: Steam's own TDP slider can
-#     write over them, so a short loop puts them back;
+#     does. For a short while after it applies them, Steam (which loads its own per-game profile as
+#     a game starts) can write over the TDP, so a loop puts it back. After that, a different TDP
+#     means the player changed it, so DeckTune lets go and tells the frontend;
 #   - writes the frontend's diagnostics to the plugin log (~/homebrew/logs/DeckTune/).
 import asyncio
 import glob
 import json
 import os
+import time
 
 import decky
 
@@ -21,6 +23,9 @@ DRM = "/sys/class/drm"
 TDP_RANGE = (3, 15)  # watts, Steam's own slider range
 GPU_RANGE = (200, 1600)  # MHz, the Deck's GPU (SimpleDeckyTDP uses the same)
 ENFORCE_SECONDS = 3
+# How long after applying a TDP an outside change is taken to be Steam's, and undone. Later
+# changes are the player's own, and DeckTune stops holding.
+GRACE_SECONDS = 20
 
 
 def settings_path() -> str:
@@ -72,6 +77,7 @@ def clamp(v, lo, hi):
 class Plugin:
     target = None  # {"tdp": watts or 0, "gpu": MHz or 0} while a preset is held
     original_caps = None  # what the caps were before DeckTune changed them
+    held_since = 0.0  # time.monotonic() of the last set_power
     enforce_task = None
 
     # ── device and settings ──
@@ -137,6 +143,7 @@ class Plugin:
             "tdp": clamp(tdp, *TDP_RANGE) if tdp and tdp > 0 else 0,
             "gpu": clamp(gpu, *GPU_RANGE) if gpu and gpu > 0 else 0,
         }
+        self.held_since = time.monotonic()
         result = self._apply_target()
         decky.logger.info(f"set_power {self.target}: {result}")
         return result
@@ -161,18 +168,34 @@ class Plugin:
         watts = [round(int(v) / 1_000_000, 1) for v in (read(p) for p in caps) if v and v.isdigit()]
         return {"caps": watts, "gpuLevel": read(level) if level else None, "target": self.target}
 
+    async def release(self, watts) -> None:
+        """Someone else set the TDP: keep their value, stop holding, and tell the frontend."""
+        self.target = None
+        self.original_caps = None  # their TDP stays; nothing to put back later
+        decky.logger.info(f"TDP changed to {watts} W outside DeckTune; no longer holding it")
+        await decky.emit("power_released", watts)
+
+    async def check_hold(self) -> None:
+        if not self.target or not self.target["tdp"]:
+            return
+        want = str(self.target["tdp"] * 1_000_000)
+        values = [read(p) for p in power_cap_paths()]
+        if all(v == want for v in values):
+            return
+        if time.monotonic() - self.held_since < GRACE_SECONDS:
+            decky.logger.info("TDP changed just after DeckTune set it (Steam loading its profile?); putting it back")
+            self._apply_target()
+            return
+        changed = next((v for v in values if v != want and v and v.isdigit()), None)
+        await self.release(round(int(changed) / 1_000_000, 1) if changed else None)
+
     async def _enforce(self):
-        warned = False
         while True:
             await asyncio.sleep(ENFORCE_SECONDS)
-            if not self.target or not self.target["tdp"]:
-                continue
-            want = str(self.target["tdp"] * 1_000_000)
-            if any(read(p) != want for p in power_cap_paths()):
-                if not warned:
-                    decky.logger.info("TDP was changed outside DeckTune (Steam's slider?); putting it back")
-                    warned = True
-                self._apply_target()
+            try:
+                await self.check_hold()
+            except Exception as e:  # keep the loop alive whatever happens
+                decky.logger.error(f"check_hold: {e}")
 
     async def _main(self):
         self.enforce_task = asyncio.get_event_loop().create_task(self._enforce())

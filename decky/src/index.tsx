@@ -8,10 +8,11 @@ import {
   PanelSectionRow,
   Router,
   showModal,
+  SliderField,
   staticClasses,
   ToggleField,
 } from '@decky/ui';
-import { definePlugin, toaster } from '@decky/api';
+import { addEventListener, definePlugin, removeEventListener, toaster } from '@decky/api';
 import { useEffect, useState, type ReactNode } from 'react';
 import { PROFILE_KINDS, type DeckProfile, type GameProfiles, type ProfileKind } from './shared/profiles';
 import {
@@ -91,6 +92,27 @@ async function holdPowerFor(appId: number | null) {
   }
 }
 
+// Undoes everything DeckTune did for a game: its TDP and GPU clock, what it remembers, and the
+// game's Steam Performance settings.
+async function forgetGame(appId: number, name: string) {
+  try {
+    const running = runningGame();
+    if (!running || running.appId === appId) await clearPower();
+    await updateSettings((s) => {
+      const { [appId]: _, ...applied } = s.applied;
+      const { [appId]: __, ...power } = s.power;
+      return { ...s, applied, power };
+    });
+    await resetSteam(appId);
+    toaster.toast({ title: 'Back to Steam defaults', body: name });
+  } catch (e) {
+    log(`forgetGame ${appId}: ${e}`);
+    toaster.toast({ title: 'DeckTune', body: "Couldn't reset Steam's performance settings." });
+  }
+}
+
+const gameName = (appId: number) => window.appStore?.GetAppOverviewByAppID(appId)?.display_name ?? `App ${appId}`;
+
 const openSite = (path: string) => {
   Navigation.CloseSideMenus();
   Navigation.NavigateToExternalWeb(`${SITE}/#${path}`);
@@ -128,9 +150,12 @@ function Content() {
       {game
         ? <GamePresets key={game.appId} game={game} device={device.model} settings={settings} />
         : (
-          <PanelSection title="No game running">
-            <Note>Start a game, then open DeckTune here to apply its preset. DeckTune remembers it for that game.</Note>
-          </PanelSection>
+          <>
+            <PanelSection title="No game running">
+              <Note>Start a game, then open DeckTune here to apply its preset. DeckTune remembers it for that game.</Note>
+            </PanelSection>
+            <SavedGames settings={settings} />
+          </>
         )}
       <AutoApply settings={settings} />
     </>
@@ -250,20 +275,7 @@ function Details({ game, device, profile, kind, onKind, settings }: {
       strTitle="Reset to Steam's defaults?"
       strDescription={`Steam's Performance settings for ${game.name} go back to its defaults, whatever set them. You can apply a preset again at any time.`}
       strOKButtonText="Reset"
-      onOK={async () => {
-        try {
-          await clearPower();
-          await updateSettings((s) => {
-            const { [game.appId]: _, ...rest } = s.applied;
-            const { [game.appId]: __, ...power } = s.power;
-            return { ...s, applied: rest, power };
-          });
-          await resetSteam(game.appId);
-          toaster.toast({ title: 'Back to Steam defaults', body: game.name });
-        } catch {
-          toaster.toast({ title: 'DeckTune', body: "Couldn't reset Steam's performance settings." });
-        }
-      }}
+      onOK={() => forgetGame(game.appId, game.name)}
     />,
   );
 
@@ -333,12 +345,52 @@ function RightNow({ appId }: { appId: number }) {
   }, []);
   const perApp = state?.perApp;
   const ours = state && (state.activeProfileGameId === String(appId) || state.currentGameId === String(appId));
-  const tdp = power?.caps.length ? `${power.caps[0]} W` : 'Unknown';
   const gpu = power?.gpuLevel === 'manual' ? 'Fixed' : power?.gpuLevel ? 'Automatic' : 'Unknown';
+  const held = power?.target?.tdp ? power.target : null;
+  const caps = power?.caps ?? [];
+  // While DeckTune holds a TDP the slider sets it; otherwise moving it starts holding.
+  const setTdp = async (watts: number) => {
+    const gpuClock = held?.gpu ?? 0;
+    const result = await setPower(watts, gpuClock);
+    setPowerState(await getPower());
+    if (result.tdp) {
+      await updateSettings((s) => ({ ...s, power: { ...s.power, [appId]: { tdp: result.tdp!, gpu: gpuClock } } }));
+    }
+  };
+  const letGo = async () => {
+    await clearPower();
+    await updateSettings((s) => {
+      const { [appId]: _, ...rest } = s.power;
+      return { ...s, power: rest };
+    });
+    setPowerState(await getPower());
+    toaster.toast({ title: 'DeckTune', body: "Steam controls the TDP and GPU clock again for this game." });
+  };
   return (
     <PanelSection title="Right now">
-      <PanelSectionRow><Field label="TDP" focusable={false}>{tdp}</Field></PanelSectionRow>
+      {caps.length ? (
+        <PanelSectionRow>
+          <SliderField
+            label="TDP"
+            description={held
+              ? 'DeckTune holds this while the game runs. Moving Steam\'s own TDP slider takes over from DeckTune.'
+              : 'Steam or another plugin controls this now. Moving the slider lets DeckTune hold it for this game.'}
+            value={held ? held.tdp : Math.round(caps[0])}
+            min={3}
+            max={15}
+            step={1}
+            showValue
+            valueSuffix=" W"
+            onChange={(w) => void setTdp(w)}
+          />
+        </PanelSectionRow>
+      ) : (
+        <PanelSectionRow><Field label="TDP" focusable={false}>Unknown</Field></PanelSectionRow>
+      )}
       <PanelSectionRow><Field label="GPU clock" focusable={false}>{gpu}</Field></PanelSectionRow>
+      {held && (
+        <PanelSectionRow><ButtonItem layout="below" onClick={letGo}>Let Steam control the TDP</ButtonItem></PanelSectionRow>
+      )}
       {perApp ? (
         <>
           <PanelSectionRow><Field label="Steam frame limit" focusable={false}>{perApp.fpsLimitEnabled ? `${perApp.fpsLimit ?? '?'} fps` : 'Off'}</Field></PanelSectionRow>
@@ -348,6 +400,60 @@ function RightNow({ appId }: { appId: number }) {
       ) : (
         <Note>Steam hasn't reported its Performance settings to DeckTune; check them in the Performance tab.</Note>
       )}
+    </PanelSection>
+  );
+}
+
+// With no game running: what DeckTune is still holding, and the games it has set, to undo.
+function SavedGames({ settings }: { settings: Settings }) {
+  const [power, setPowerState] = useState<PowerReadout | null>(null);
+  useEffect(() => {
+    const read = () => void getPower().then(setPowerState, () => {});
+    read();
+    const timer = setInterval(read, 2000);
+    return () => clearInterval(timer);
+  }, []);
+  const ids = [...new Set([...Object.keys(settings.applied), ...Object.keys(settings.power)])].map(Number);
+  const release = async () => {
+    await clearPower();
+    setPowerState(await getPower());
+  };
+  if (!ids.length && !power?.target) return null;
+  return (
+    <PanelSection title="Games DeckTune set">
+      {power?.target && (
+        <PanelSectionRow>
+          <ButtonItem
+            label={`Holding ${power.target.tdp ? `${power.target.tdp} W` : 'a fixed GPU clock'}`}
+            description="No game is running, so nothing should be held."
+            onClick={release}
+          >
+            Let go
+          </ButtonItem>
+        </PanelSectionRow>
+      )}
+      {ids.map((id) => {
+        const kind = settings.applied[id];
+        const tdp = settings.power[id]?.tdp;
+        return (
+          <PanelSectionRow key={id}>
+            <ButtonItem
+              label={gameName(id)}
+              description={[kind ? KIND_LABEL[kind] : 'Custom', tdp ? `${tdp} W` : null].filter(Boolean).join(' · ')}
+              onClick={() => showModal(
+                <ConfirmModal
+                  strTitle={`Reset ${gameName(id)}?`}
+                  strDescription="DeckTune forgets this game's preset and TDP, and Steam's Performance settings for it go back to its defaults."
+                  strOKButtonText="Reset"
+                  onOK={() => forgetGame(id, gameName(id))}
+                />,
+              )}
+            >
+              Reset
+            </ButtonItem>
+          </PanelSectionRow>
+        );
+      })}
     </PanelSection>
   );
 }
@@ -414,10 +520,27 @@ export default definePlugin(() => {
       // Steam updates its running app a moment after the notification.
       setTimeout(() => {
         const running = Router.MainRunningApp;
-        void holdPowerFor(running ? Number(running.appid) : null);
+        const id = running ? Number(running.appid) : null;
+        void holdPowerFor(id === n.unAppID ? null : id);
       }, 1500);
     }
   });
+  // The player changed the TDP themselves (Steam's slider, another plugin): DeckTune has let go,
+  // and stops holding a TDP for this game until a preset is applied again.
+  const released = async (watts: number | null) => {
+    const game = runningGame();
+    if (game) {
+      await updateSettings((s) => {
+        const { [game.appId]: _, ...rest } = s.power;
+        return { ...s, power: rest };
+      });
+    }
+    toaster.toast({
+      title: 'DeckTune let go of the TDP',
+      body: `You set ${watts ? `${watts} W` : 'a different TDP'}${game ? ` for ${game.name}` : ''}. Apply a preset again to have DeckTune hold it.`,
+    });
+  };
+  addEventListener('power_released', released);
   const running = Router.MainRunningApp;
   void holdPowerFor(running ? Number(running.appid) : null);
 
@@ -428,6 +551,7 @@ export default definePlugin(() => {
     icon: <Icon />,
     onDismount() {
       lifetime.unregister();
+      removeEventListener('power_released', released);
       stopWatchingSteamState();
     },
   };

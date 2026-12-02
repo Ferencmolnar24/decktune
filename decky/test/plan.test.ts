@@ -42,6 +42,12 @@ test('no frame limit and no TDP turn those limits off', () => {
   assert.equal(d.refreshHz, 90);
 });
 
+test("Steam's own TDP limit is turned off: DeckTune sets the TDP itself", () => {
+  const d = deltaFor(planFor(p({ TdpLimitWatts: 10 }), 'lcd'));
+  assert.equal(d.tdpLimitEnabled, false);
+  assert.equal(d.tdpLimit, undefined);
+});
+
 test('-freq in launch options follows the refresh rate DeckTune sets', () => {
   const profile = p({ FrameLimit: 30, RefreshRateHz: 40, LaunchOptions: '-nojoy -novid -freq 40 +fps_max 300' });
   assert.equal(launchOptionsFor(profile, planFor(profile, 'lcd')), '-nojoy -novid -freq 60 +fps_max 300');

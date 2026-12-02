@@ -1,6 +1,6 @@
 {
   "name": "decktune",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Apply DeckTune's per-game presets to the Steam Deck's performance settings in one tap.",
   "type": "module",
   "private": true,

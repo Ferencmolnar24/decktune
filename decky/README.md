@@ -5,9 +5,12 @@ running and tap **Max Battery**, **Optimal** or **Max Performance**. DeckTune th
 
 - **TDP and GPU clock**, directly in the Deck's power controls, the way SimpleDeckyTDP does
   (`/sys/class/hwmon/*/power*_cap` for the amdgpu hwmon, and `pp_od_clk_voltage`). The backend
-  runs as root for this. While the game runs, DeckTune holds them: if anything else (Steam's own
-  TDP slider, say) changes the TDP, it is put back within a few seconds. When the game closes, the
-  previous values come back; when it starts again, DeckTune's come back too.
+  runs as root for this. For 20 seconds after applying, DeckTune puts the TDP back if Steam writes
+  over it (Steam loads its own per-game profile as a game starts). After that, a different TDP
+  means you changed it yourself, with Steam's slider or another plugin: DeckTune keeps your value,
+  stops holding, and says so. The **Right now** section has DeckTune's own TDP slider and a
+  **Let Steam control the TDP** button. When the game closes, the previous values come back; when
+  it starts again, DeckTune's come back too.
 - **Frame limit, refresh rate, scaling filter, FSR sharpness and half-rate shading**, in Steam's
   per-game Performance profile. The refresh rate is moved to one the frame limit divides evenly,
   within the screen's range.
@@ -18,8 +21,11 @@ for what Steam confirms. The **Right now** section shows the TDP, GPU clock and 
 and refresh rate as they are. Everything DeckTune sends and gets back is logged to
 `~/homebrew/logs/DeckTune/`.
 
-Don't let another TDP plugin (SimpleDeckyTDP, PowerTools) control the same game: both would hold
-their own TDP.
+Don't let another TDP plugin (SimpleDeckyTDP, PowerTools) control the same game: as soon as it
+changes the TDP, DeckTune lets go.
+
+With no game running, **Games DeckTune set** lists every game DeckTune has set, with a **Reset**
+for each.
 
 The plugin also lists what you set yourself: the game's own graphics options, the GPU clock and
 the Proton version. It can use the preset's launch options for you, after asking, and put your
