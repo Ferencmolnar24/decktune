@@ -23,7 +23,7 @@ const TDP: [number, number] = [3, 15];
 export interface DeckPlan {
   refreshHz: number;
   fpsLimit: number; // 0: no limit
-  tdpWatts: number; // 0: no limit
+  tdpWatts: number; // 3–15 W; a preset without a limit gets the full 15 W
   halfRateShading: boolean;
   filter: number;
   scaler: number;
@@ -66,7 +66,9 @@ export function planFor(p: DeckProfile, device: DeckId): DeckPlan {
   let fps = p.FrameLimit > 0 ? Math.round(p.FrameLimit) : 0;
   const refreshHz = pickRefresh(fps, p.RefreshRateHz, device);
   if (fps > refreshHz) fps = refreshHz;
-  const tdpWatts = p.TdpLimitWatts > 0 ? clamp(Math.round(p.TdpLimitWatts), TDP[0], TDP[1]) : 0;
+  // A preset with no TDP limit means full power: the Deck's maximum, not "leave it", or the last
+  // preset's lower TDP would stay in place.
+  const tdpWatts = p.TdpLimitWatts > 0 ? clamp(Math.round(p.TdpLimitWatts), TDP[0], TDP[1]) : TDP[1];
 
   let adjusted: string | null = null;
   const asked = Math.round(p.RefreshRateHz);

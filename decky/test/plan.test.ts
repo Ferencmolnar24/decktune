@@ -42,6 +42,11 @@ test('no frame limit and no TDP turn those limits off', () => {
   assert.equal(d.refreshHz, 90);
 });
 
+test('a preset with no TDP limit sets full power, so a lower TDP from before does not stay', () => {
+  assert.equal(planFor(p({ TdpLimitWatts: 0 }), 'lcd').tdpWatts, 15);
+  assert.equal(planFor(p({ TdpLimitWatts: 0 }), 'oled').tdpWatts, 15);
+});
+
 test("Steam's own TDP limit is turned off: DeckTune sets the TDP itself", () => {
   const d = deltaFor(planFor(p({ TdpLimitWatts: 10 }), 'lcd'));
   assert.equal(d.tdpLimitEnabled, false);
@@ -76,7 +81,7 @@ test('every preset DeckTune ships plans to values Steam accepts', () => {
         const [lo, hi] = device === 'lcd' ? [40, 60] : [45, 90];
         assert.ok(plan.refreshHz >= lo && plan.refreshHz <= hi, `${file} ${device} ${kind} refresh ${plan.refreshHz}`);
         if (plan.fpsLimit > 0) assert.equal(plan.refreshHz % plan.fpsLimit, 0, `${file} ${device} ${kind} ${plan.fpsLimit}@${plan.refreshHz}`);
-        assert.ok(plan.tdpWatts === 0 || (plan.tdpWatts >= 3 && plan.tdpWatts <= 15), `${file} TDP ${plan.tdpWatts}`);
+        assert.ok(plan.tdpWatts >= 3 && plan.tdpWatts <= 15, `${file} TDP ${plan.tdpWatts}`);
         if (plan.sharpness != null) assert.ok(plan.sharpness >= 0 && plan.sharpness <= 5);
         checked++;
       }

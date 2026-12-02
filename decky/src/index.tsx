@@ -294,7 +294,7 @@ function Details({ game, device, profile, kind, onKind, settings }: {
       <PanelSectionRow><Field label="DeckTune sets" focusable={false} bottomSeparator="none" /></PanelSectionRow>
       <PanelSectionRow><Field label="Refresh rate" focusable={false}>{plan.refreshHz} Hz</Field></PanelSectionRow>
       <PanelSectionRow><Field label="Frame limit" focusable={false}>{plan.fpsLimit > 0 ? `${plan.fpsLimit} fps` : 'Off'}</Field></PanelSectionRow>
-      <PanelSectionRow><Field label="TDP limit" focusable={false}>{plan.tdpWatts > 0 ? `${plan.tdpWatts} W` : 'Off'}</Field></PanelSectionRow>
+      <PanelSectionRow><Field label="TDP limit" focusable={false}>{profile.TdpLimitWatts > 0 ? `${plan.tdpWatts} W` : `${plan.tdpWatts} W (full power)`}</Field></PanelSectionRow>
       <PanelSectionRow><Field label="GPU clock" focusable={false}>{profile.GpuClockMhz > 0 ? `${profile.GpuClockMhz} MHz` : 'Automatic'}</Field></PanelSectionRow>
       <PanelSectionRow><Field label="Scaling" focusable={false}>{plan.scalingLabel}</Field></PanelSectionRow>
       <PanelSectionRow><Field label="Half-rate shading" focusable={false}>{plan.halfRateShading ? 'On' : 'Off'}</Field></PanelSectionRow>
