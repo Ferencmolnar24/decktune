@@ -21,6 +21,7 @@ export function GuidePage() {
             : "Everything DeckTune's presets set, you can set by hand. This is what each control in the Performance menu does, what to watch in the overlay, and a method that works for any game."}
         </p>
       </div>
+      {!ally && <DeckyPlugin />}
       <YourHandheld model={model} />
       <Where model={model} />
       <SettingsReference model={model} />
@@ -169,6 +170,41 @@ function Spec({ icon, label, value }: { icon: string; label: string; value: stri
         <p className="text-sm font-semibold">{value}</p>
       </div>
     </div>
+  );
+}
+
+// Built from decky/ by the deploy workflow and published with the site.
+const PLUGIN_URL = 'https://ferencmolnar24.github.io/decktune/decky/DeckTune.zip';
+
+function DeckyPlugin() {
+  const steps = [
+    { title: 'Install Decky Loader', body: <>From <a className="underline" href="https://decky.xyz" target="_blank" rel="noreferrer">decky.xyz</a>, in Desktop Mode. It adds a plugin menu to Quick Access.</> },
+    { title: 'Turn on Developer mode', body: <>In Gaming Mode, open Quick Access › Decky, then the cog. Under General, switch on Developer mode.</> },
+    { title: 'Install from URL', body: <>Under Developer, choose Install Plugin from URL and enter the address below.</> },
+    { title: 'Tap a preset', body: <>In a game, open Quick Access › Decky › DeckTune and tap Apply. Steam keeps the settings for that game.</> },
+  ];
+  return (
+    <section className="flex flex-col gap-4">
+      <SectionHeader icon="gamepad-2" title="Apply presets on your Deck" subtitle="The DeckTune plugin for Decky Loader sets them in one tap" />
+      <p className="text-muted-foreground max-w-3xl">
+        The plugin shows the running game's three presets in Quick Access. Tapping one sets Steam's own per-game Performance
+        settings: refresh rate, frame limit, TDP, scaling and half-rate shading. It lists the in-game options to set yourself,
+        can use the preset's launch options after asking, and can apply a preset automatically when a new game starts.
+      </p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {steps.map((s, i) => (
+          <div key={s.title} className="flex flex-col gap-2 card rounded-xl p-4">
+            <div className="w-8 h-8 rounded-lg bg-brand/15 flex items-center justify-center font-heading font-bold text-brand-text">{i + 1}</div>
+            <p className="font-semibold">{s.title}</p>
+            <p className="caption">{s.body}</p>
+          </div>
+        ))}
+      </div>
+      <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 px-3.5 py-2.5 min-w-0">
+        <code className="text-sm flex-1 min-w-0 break-all">{PLUGIN_URL}</code>
+        <CopyButton text={PLUGIN_URL} label="Copy plugin address" />
+      </div>
+    </section>
   );
 }
 

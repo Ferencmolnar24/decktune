@@ -27,6 +27,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            decky/package-lock.json
 
       - run: npm ci
 
@@ -55,6 +58,17 @@ jobs:
         run: npm run build
         env:
           VITE_GITHUB_REPO: ${{ github.repository }}
+
+      # The Decky plugin (decky/) is published with the site, at /decky/DeckTune.zip.
+      - name: Build the Decky plugin
+        working-directory: decky
+        run: |
+          npm ci
+          npm run test:js
+          python3 test/test_main.py
+          npm run package
+          mkdir -p ../dist/decky
+          cp out/DeckTune.zip ../dist/decky/DeckTune.zip
 
       - uses: actions/configure-pages@v5
 

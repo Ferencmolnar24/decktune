@@ -1,0 +1,11 @@
+{
+  "name": "DeckTune",
+  "author": "DeckTune",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["performance", "tdp", "presets"],
+    "description": "One-tap DeckTune presets (Max Battery, Optimal, Max Performance) for the game you're playing: sets Steam's TDP, frame limit, refresh rate and scaling for you.",
+    "image": "https://ferencmolnar24.github.io/decktune/logo.png"
+  }
+}

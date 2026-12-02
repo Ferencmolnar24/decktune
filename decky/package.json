@@ -1,0 +1,31 @@
+{
+  "name": "decktune",
+  "version": "0.1.0",
+  "description": "Apply DeckTune's per-game presets to the Steam Deck's performance settings in one tap.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "shared": "node scripts/copy-shared.mjs",
+    "build": "npm run shared && rollup -c",
+    "watch": "npm run shared && rollup -c -w",
+    "typecheck": "npm run shared && tsc --noEmit",
+    "test": "npm run test:js && python test/test_main.py",
+    "package": "npm run build && node scripts/package.mjs",
+    "test:js": "npm run shared && tsx --test test/plan.test.ts test/perf.test.ts"
+  },
+  "license": "BSD-3-Clause",
+  "devDependencies": {
+    "@decky/rollup": "^1.0.2",
+    "@decky/ui": "^5.0.1",
+    "@types/react": "19.1.1",
+    "@types/react-dom": "19.1.1",
+    "protobufjs": "^7.4.0",
+    "rollup": "^4.53.3",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.2"
+  },
+  "dependencies": {
+    "@decky/api": "^1.1.3",
+    "tslib": "^2.7.0"
+  }
+}

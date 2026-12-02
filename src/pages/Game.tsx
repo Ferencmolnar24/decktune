@@ -233,6 +233,7 @@ function Presets({ profiles, game, device, facts, own, onSwitch }: {
         {ally
           ? `Converted from the ${getHandheld(set.sourceDevice).name} preset built ${set.generated}. Ally numbers are estimates: check them in-game, and see the player reports below for what people actually measured.`
           : `Built ${set.generated} from the Steam store listing, ProtonDB and Steam Deck Verified data${set.sources ? ` and ${set.sources} web guides` : ''}. Check them in-game; results can change with game updates, and the player reports below show what really works.`}
+        {!ally && <> On the Deck itself, the <a href="#/guide" className="underline">DeckTune plugin</a> applies a preset in one tap.</>}
       </p>
     </section>
   );
