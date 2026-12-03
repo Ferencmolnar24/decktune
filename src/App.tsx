@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { HANDHELDS, isDevice, type DeviceId } from './lib/handhelds';
 import { useRoute, useStored, type Route } from './lib/state';
-import { GitHubMark, Icon } from './components/ui';
+import { GitHubMark } from './components/ui';
 import { Home } from './pages/Home';
 import { GamePage } from './pages/Game';
 import { GuidePage } from './pages/Guide';
@@ -20,29 +20,47 @@ export function useDevice(): [DeviceId, (d: DeviceId) => void] {
 
 export function App() {
   const route = useRoute();
+  // Home and game pages draw their own full-width bands; the other pages sit in the page column.
+  const framed = route.page !== 'home' && route.page !== 'game';
+  const page = route.page === 'game' ? <GamePage key={route.appId} appId={route.appId} />
+    : route.page === 'guide' ? <GuidePage />
+      : route.page === 'community' ? <CommunityPage />
+        : route.page === 'repair' ? (
+          <Suspense fallback={<div className="skeleton h-96 rounded-lg mt-6" />}>
+            <RepairPage />
+          </Suspense>
+        ) : <Home />;
   return (
-    <div className="min-h-screen w-full flex flex-col bg-gradient-to-b from-[#0f1a2e] via-background to-background">
+    <div className="min-h-screen w-full flex flex-col bg-background">
       <TopBar route={route} />
-      <main className="w-full max-w-6xl mx-auto px-4 sm:px-8 pb-16 flex-1 flex flex-col gap-10">
-        {route.page === 'game' ? <GamePage key={route.appId} appId={route.appId} />
-          : route.page === 'guide' ? <GuidePage />
-            : route.page === 'community' ? <CommunityPage />
-              : route.page === 'repair' ? (
-                <Suspense fallback={<div className="skeleton h-96 rounded-2xl mt-6" />}>
-                  <RepairPage />
-                </Suspense>
-              ) : <Home />}
+      <main className="w-full flex-1 flex flex-col">
+        {framed ? <div className="container-page pt-6 pb-16 flex flex-col gap-10">{page}</div> : page}
       </main>
       <Footer />
     </div>
   );
 }
 
-function NavLink({ href, icon, label, active }: { href: string; icon: string; label: string; active: boolean }) {
+// The handheld outline: screen in the middle, a stick either side.
+export function Logo() {
   return (
-    <a href={href} className={`${active ? 'btn-secondary' : 'btn-ghost'} rounded-full`} aria-current={active ? 'page' : undefined}>
-      <Icon name={icon} />
-      <span>{label}</span>
+    <svg width="34" height="22" viewBox="0 0 34 22" fill="none" aria-hidden="true" className="text-brand shrink-0">
+      <rect x="1" y="1" width="32" height="20" rx="6" stroke="currentColor" strokeWidth="1.6" />
+      <rect x="10" y="5" width="14" height="12" rx="1.5" fill="currentColor" fillOpacity=".22" stroke="currentColor" strokeWidth="1.2" />
+      <circle cx="5.6" cy="8" r="1.7" fill="currentColor" />
+      <circle cx="28.4" cy="14" r="1.7" fill="currentColor" />
+    </svg>
+  );
+}
+
+function NavLink({ href, label, active }: { href: string; label: string; active: boolean }) {
+  return (
+    <a
+      href={href}
+      aria-current={active ? 'page' : undefined}
+      className={`flex items-center px-3 sm:px-3.5 min-h-12 sm:min-h-16 font-semibold transition-colors ${active ? 'text-[#f2f6fa] shadow-[inset_0_-2px_0_var(--color-brand)]' : 'text-muted-foreground hover:text-foreground'}`}
+    >
+      {label}
     </a>
   );
 }
@@ -50,50 +68,52 @@ function NavLink({ href, icon, label, active }: { href: string; icon: string; la
 function TopBar({ route }: { route: Route }) {
   const [device, setDevice] = useDevice();
   return (
-    <header className="w-full max-w-6xl mx-auto px-4 sm:px-8 py-5 flex items-center justify-between gap-4 flex-wrap">
-      <a href="#/" className="flex items-center gap-3" aria-label="DeckTune home">
-        <div className="w-10 h-10 rounded-xl bg-brand/15 border border-brand flex items-center justify-center">
-          <Icon name="gamepad-2" className="w-5 h-5 text-brand-text" />
-        </div>
-        <div>
-          <p className="font-heading text-xl font-bold tracking-wide leading-none">DECKTUNE</p>
-          <p className="caption">Steam Deck & ROG Ally settings for every game</p>
-        </div>
-      </a>
+    <header className="bg-panel border-b border-border">
+      <div className="container-page flex items-center gap-x-6 gap-y-1 flex-wrap min-h-16">
+        <a href="#/" className="flex items-center gap-2.5 py-3" aria-label="DeckTune home">
+          <Logo />
+          <span className="font-heading text-[22px] font-bold tracking-[0.08em] leading-none">DECK<span className="text-brand">TUNE</span></span>
+        </a>
 
-      <nav className="flex items-center gap-1 sm:gap-2 flex-wrap">
-        <NavLink href="#/community" icon="users" label="Community" active={route.page === 'community'} />
-        <NavLink href="#/repair" icon="wrench" label="Repair & upgrade" active={route.page === 'repair'} />
-        <NavLink href="#/guide" icon="graduation-cap" label="Tune it yourself" active={route.page === 'guide'} />
-        <label className="sr-only" htmlFor="device-select">Your handheld</label>
-        <select
-          id="device-select"
-          className="field rounded-full min-w-[14rem] cursor-pointer"
-          value={device}
-          onChange={(e) => isDevice(e.target.value) && setDevice(e.target.value)}
-        >
-          <optgroup label="Steam Deck">
-            {HANDHELDS.filter((h) => h.family === 'deck').map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
-          </optgroup>
-          <optgroup label="ROG Ally">
-            {HANDHELDS.filter((h) => h.family === 'ally').map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
-          </optgroup>
-        </select>
-      </nav>
+        <nav aria-label="Main" className="flex items-stretch flex-wrap -mx-3 sm:mx-0 order-3 md:order-none w-full md:w-auto">
+          <NavLink href="#/" label="Games" active={route.page === 'home' || route.page === 'game'} />
+          <NavLink href="#/community" label="Community" active={route.page === 'community'} />
+          <NavLink href="#/guide" label="Tune it yourself" active={route.page === 'guide'} />
+          <NavLink href="#/repair" label="Repair & upgrade" active={route.page === 'repair'} />
+        </nav>
+
+        <div className="flex-1" />
+        <div className="flex items-center gap-2.5">
+          <label htmlFor="device-select" className="eyebrow text-faint hidden sm:block">Handheld</label>
+          <select
+            id="device-select"
+            className="field h-9.5 font-semibold cursor-pointer bg-background min-w-[12rem]"
+            value={device}
+            onChange={(e) => isDevice(e.target.value) && setDevice(e.target.value)}
+          >
+            <optgroup label="Steam Deck">
+              {HANDHELDS.filter((h) => h.family === 'deck').map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
+            </optgroup>
+            <optgroup label="ROG Ally">
+              {HANDHELDS.filter((h) => h.family === 'ally').map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
+            </optgroup>
+          </select>
+        </div>
+      </div>
     </header>
   );
 }
 
 function Footer() {
   return (
-    <footer className="border-t border-border">
-      <div className="w-full max-w-6xl mx-auto px-4 sm:px-8 py-8 flex flex-col sm:flex-row gap-4 justify-between text-xs text-muted-foreground">
+    <footer className="border-t border-border bg-panel">
+      <div className="container-page py-7 flex flex-col sm:flex-row gap-4 justify-between text-[13px] text-faint">
         <div className="flex flex-col gap-1 max-w-2xl">
           <p>DeckTune is free and community-run. Not affiliated with Valve, ASUS, Microsoft or ProtonDB.</p>
           <p>Game data from the Steam store and ProtonDB, refreshed daily. Player reports are posted publicly on GitHub. The 3D Steam Deck is built from Valve's official CAD (CC BY-NC-SA 4.0).</p>
         </div>
         {REPO && (
-          <a className="flex items-center gap-2 hover:text-foreground self-start" href={`https://github.com/${REPO}`} target="_blank" rel="noreferrer">
+          <a className="flex items-center gap-2 text-muted-foreground hover:text-foreground self-start min-h-8" href={`https://github.com/${REPO}`} target="_blank" rel="noreferrer">
             <GitHubMark /> Source on GitHub
           </a>
         )}

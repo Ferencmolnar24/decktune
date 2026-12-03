@@ -31,7 +31,7 @@ export function CommunityPage() {
     <div className="flex flex-col gap-8 pt-2 fade-in">
       <BackLink />
       <div className="flex flex-col gap-3 max-w-3xl">
-        <span className="self-start inline-flex items-center rounded-full border border-brand/50 bg-brand/10 px-3 py-1 eyebrow text-brand-text">Open to everyone</span>
+        <span className="self-start inline-flex items-center rounded-sm border border-brand/50 bg-brand/10 px-3 py-1 eyebrow text-brand-text">Open to everyone</span>
         <h1 className="font-heading font-bold uppercase leading-[0.95] text-4xl sm:text-5xl">Player reports</h1>
         <p className="text-lg text-muted-foreground">
           How games really run on Steam Decks and ROG Allys, measured by the people playing them. Share your own frame rate, battery life and settings in under a minute.
@@ -176,7 +176,7 @@ function GameFinder({ reports, onNeeds }: { reports: Report[]; onNeeds: () => vo
       <div className="flex flex-wrap gap-1.5" aria-label="Quick picks">
         {QUICK.map((q, i) => (
           <button key={q.label} type="button" aria-pressed={quickOn(q.f)} onClick={() => setF(quickOn(q.f) ? NO_FILTERS : { ...NO_FILTERS, ...q.f })}
-            className={`inline-flex items-center gap-1.5 min-h-9 px-3 rounded-full border text-sm cursor-pointer transition-colors tabular-nums ${quickOn(q.f) ? 'border-brand bg-brand/15 text-foreground' : 'border-border text-muted-foreground hover:text-foreground'}`}>
+            className={`inline-flex items-center gap-1.5 min-h-9 px-3 rounded-md border text-sm cursor-pointer transition-colors tabular-nums ${quickOn(q.f) ? 'border-brand bg-brand/15 text-foreground' : 'border-border text-muted-foreground hover:text-foreground'}`}>
             {q.label} <span className="text-xs opacity-70">{quickCounts[i]}</span>
           </button>
         ))}
@@ -235,7 +235,7 @@ function FinderRow({ g }: { g: GameRow }) {
       <div className="flex-1 min-w-0 flex flex-col gap-1.5">
         <span className="font-medium truncate">{g.game}</span>
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm tabular-nums">
-          {v && <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${v.tone}`}>{v.label}</span>}
+          {v && <span className={`rounded-sm border px-2 py-0.5 text-xs font-semibold ${v.tone}`}>{v.label}</span>}
           <span className="inline-flex items-center gap-1"><Icon name="gauge" className="w-3.5 h-3.5 text-sky-400" /> {g.s.fps == null ? '–' : g.s.fps < 30 ? 'Under 30' : `${g.s.fps} fps`}</span>
           <span className="inline-flex items-center gap-1"><Icon name="battery-full" className="w-3.5 h-3.5 text-emerald-400" /> {g.s.battery == null ? 'No battery times' : `${Math.round(g.s.battery * 10) / 10} h`}</span>
           <span className="caption">{g.s.count} {g.s.count === 1 ? 'report' : 'reports'}</span>

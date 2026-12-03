@@ -87,7 +87,7 @@ export function CompareHandhelds({ profiles, verified, reports, device, own }: {
     {
       label: 'Player verdict', icon: 'users',
       cell: (s) => s.players.verdict
-        ? <span className="flex flex-wrap items-center gap-1.5"><span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${ratingInfo(s.players.verdict).tone}`}>{ratingInfo(s.players.verdict).label}</span><span className="caption tabular-nums">{s.players.count} {s.players.count === 1 ? 'report' : 'reports'}</span></span>
+        ? <span className="flex flex-wrap items-center gap-1.5"><span className={`rounded-sm border px-2 py-0.5 text-xs font-semibold ${ratingInfo(s.players.verdict).tone}`}>{ratingInfo(s.players.verdict).label}</span><span className="caption tabular-nums">{s.players.count} {s.players.count === 1 ? 'report' : 'reports'}</span></span>
         : <span className="text-muted-foreground">No reports yet</span>,
     },
     { label: 'Power', icon: 'cpu', cell: (s) => <Value main={s.view?.power} /> },

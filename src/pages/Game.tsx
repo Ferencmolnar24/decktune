@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { catalogById, loadFacts, loadProfileIndex, loadProfiles, type GameFacts } from '../lib/data';
+import { useEffect, useState, type ReactNode } from 'react';
+import { catalogById, formatDate, loadFacts, loadProfileIndex, loadProfiles, type CatalogGame, type GameFacts } from '../lib/data';
 import { loadPresetFeedback, tallyKey, votePreset, useReports, type PresetFeedback } from '../lib/reports';
 import { getHandheld, isAlly, type DeckModel, type DeviceId } from '../lib/handhelds';
 import { PROFILE_KINDS, viewForDevice, type GameProfiles, type ProfileKind, type ProfileView, type ProfileViewSet } from '../lib/profiles';
@@ -7,7 +7,9 @@ import { batteryFor, batteryRange } from '../lib/battery';
 import { useLoad, useStored } from '../lib/state';
 import { useBatteryHealth, useLibrary, useModel } from '../lib/library';
 import { useDevice } from '../App';
-import { BackLink, CopyButton, DeckVerifiedLine, EmptyState, ErrorRow, GameArt, Icon, Stat, TierBadge } from '../components/ui';
+import {
+  BackLink, CopyButton, DeckVerifiedLine, EmptyState, ErrorRow, GameArt, Icon, PRESET_LOOK, Stat, TierBadge, capitalize, reviewTone,
+} from '../components/ui';
 import { GameReports, HowPostingWorks, ShareButton } from '../components/Reports';
 import { CompareHandhelds } from '../components/Compare';
 
@@ -31,6 +33,7 @@ export function GamePage({ appId }: { appId: number }) {
   const [device, setDevice] = useDevice();
   const [game, failed, retry] = useLoad(() => loadGame(appId), [appId]);
   const [facts] = useLoad(loadFacts, []);
+  const [byId] = useLoad(catalogById, []);
   const [reports] = useReports();
   const [profiles, profilesFailed, retryProfiles] = useLoad(
     () => (game?.hasProfiles ? loadProfiles(appId) : Promise.resolve(null)), [appId, game?.hasProfiles]);
@@ -45,19 +48,19 @@ export function GamePage({ appId }: { appId: number }) {
     };
   }, [game]);
 
-  if (failed) return <div className="pt-6 flex flex-col gap-4"><BackLink /><ErrorRow text="Couldn't load this game." onRetry={retry} /></div>;
+  if (failed) return <div className="container-page pt-6 pb-16 flex flex-col gap-4"><BackLink /><ErrorRow text="Couldn't load this game." onRetry={retry} /></div>;
   if (game === undefined) {
     return (
-      <div className="pt-2 flex flex-col gap-6">
+      <div className="container-page pt-6 pb-16 flex flex-col gap-6">
         <BackLink />
-        <div className="skeleton h-64 rounded-2xl" />
-        <div className="skeleton h-40 rounded-2xl" />
+        <div className="skeleton h-56 rounded-lg" />
+        <div className="skeleton h-40 rounded-lg" />
       </div>
     );
   }
   if (game === null) {
     return (
-      <div className="pt-2 flex flex-col gap-6">
+      <div className="container-page pt-6 pb-16 flex flex-col gap-6">
         <BackLink />
         <EmptyState icon="search-x" title="DeckTune doesn't know this game" body="It may be a DLC, a soundtrack or not released yet. Search for the game from the home page." />
       </div>
@@ -65,6 +68,7 @@ export function GamePage({ appId }: { appId: number }) {
   }
 
   const f = facts?.get(appId);
+  const meta = byId?.get(appId);
   const saved = has(appId);
   const gameReports = (reports ?? []).filter((r) => r.appId === appId);
   const own: Own = { device, model, health };
@@ -73,70 +77,128 @@ export function GamePage({ appId }: { appId: number }) {
   const reportGame = { appId: game.appId, name: game.name, hasPresets: game.hasProfiles };
 
   return (
-    <div className="flex flex-col gap-8 pt-2 fade-in">
-      <BackLink />
-
-      <div className="relative rounded-2xl overflow-hidden border border-border">
-        <div className="absolute inset-0 opacity-30 blur-sm scale-110">
+    <div className="flex flex-col fade-in">
+      <section className="relative overflow-hidden bg-panel border-b border-border">
+        <div className="absolute inset-0 opacity-20 blur-md scale-110" aria-hidden="true">
           <GameArt appId={appId} name={game.name} image={game.image} className="w-full h-full" />
         </div>
-        <div className="absolute inset-0 bg-gradient-to-r from-background via-background/80 to-background/30" />
-        <div className="relative flex flex-col md:flex-row gap-6 p-5 sm:p-8 items-start md:items-center">
-          <GameArt appId={appId} name={game.name} image={game.image} className="w-full md:w-80 aspect-[460/215] rounded-xl shadow-2xl shadow-black/50 shrink-0" />
-          <div className="flex flex-col gap-4 min-w-0 flex-1">
-            <h1 className="font-heading text-3xl sm:text-4xl font-bold leading-tight">{game.name}</h1>
-            <Facts facts={f} loaded={!!facts} />
-            <div className="flex gap-2 flex-wrap">
-              <button type="button" className={saved ? 'btn-outline' : 'btn-primary'} onClick={() => toggle(game)}>
-                <Icon name={saved ? 'bookmark-check' : 'bookmark-plus'} />
-                {saved ? 'In your library' : 'Add to library'}
-              </button>
-              <a className="btn-ghost" href="#reports" onClick={(e) => { e.preventDefault(); document.getElementById('reports')?.scrollIntoView({ behavior: 'smooth' }); }}>
-                <Icon name="users" /> Player reports ({gameReports.length})
-              </a>
-              <a className="btn-ghost" href={`https://www.protondb.com/app/${appId}`} target="_blank" rel="noreferrer">ProtonDB</a>
-              <a className="btn-ghost" href={`https://store.steampowered.com/app/${appId}`} target="_blank" rel="noreferrer">Steam</a>
+        <div className="absolute inset-0 bg-gradient-to-r from-panel via-panel/90 to-panel/60" aria-hidden="true" />
+        <div className="relative container-page pt-5 pb-8 flex flex-col gap-5">
+          <BackLink current={game.name} />
+          <div className="flex flex-wrap gap-8 items-center">
+            <GameArt appId={appId} name={game.name} image={game.image ?? meta?.image}
+              className="flex-[0_1_420px] min-w-[min(100%,260px)] aspect-[460/215] rounded-lg border border-border-strong shadow-[0_24px_50px_-24px_rgba(0,0,0,0.9)]" />
+            <div className="flex-[1_1_440px] min-w-0 flex flex-col gap-3.5">
+              <div>
+                <h1 className="font-heading text-4xl sm:text-5xl font-bold leading-[1.02] text-[#f2f6fa]">{game.name}</h1>
+                <p className="eyebrow text-faint mt-2">App {appId}{meta ? ` · Released ${formatDate(meta.released)}` : ''}</p>
+              </div>
+              <Facts facts={f} loaded={!!facts} meta={meta} />
+              <div className="flex gap-2 flex-wrap pt-1">
+                <button type="button" className={saved ? 'btn-outline' : 'btn-primary'} onClick={() => toggle(game)}>
+                  <Icon name={saved ? 'bookmark-check' : 'bookmark-plus'} />
+                  {saved ? 'In your library' : 'Add to library'}
+                </button>
+                <a className="btn-outline" href="#reports" onClick={(e) => { e.preventDefault(); document.getElementById('reports')?.scrollIntoView({ behavior: 'smooth' }); }}>
+                  <Icon name="users" /> Player reports ({gameReports.length})
+                </a>
+                <a className="btn-ghost" href={`https://www.protondb.com/app/${appId}`} target="_blank" rel="noreferrer">ProtonDB <Icon name="external-link" className="w-3.5 h-3.5" /></a>
+                <a className="btn-ghost" href={`https://store.steampowered.com/app/${appId}`} target="_blank" rel="noreferrer">Steam store <Icon name="external-link" className="w-3.5 h-3.5" /></a>
+              </div>
             </div>
           </div>
         </div>
+      </section>
+
+      <div className="container-page pt-9 pb-16 flex flex-wrap gap-8 items-start">
+        <div className="flex-[999_1_640px] min-w-0 flex flex-col gap-10">
+          {!game.hasProfiles ? <NoPresets game={game} device={device} />
+            : profilesFailed ? <ErrorRow text="Couldn't load this game's presets." onRetry={retryProfiles} />
+              : !profiles ? <div className="skeleton h-96 rounded-lg" />
+                : <Presets profiles={profiles} game={reportGame} device={device} facts={f} own={own} onSwitch={setDevice} />}
+
+          {(profiles || gameReports.length > 0) && (
+            <CompareHandhelds key={device} profiles={profiles ?? null} verified={f?.deck ?? 0} reports={gameReports} device={device} own={own} />
+          )}
+
+          <GameReports game={reportGame} reports={gameReports} device={device} batteryEstimate={batteryEstimate} />
+        </div>
+
+        <aside className="flex-[1_1_300px] min-w-[min(100%,280px)] flex flex-col gap-4">
+          <GameInfo appId={appId} facts={f} meta={meta} generated={ownSet?.generated} />
+          {getHandheld(device).family === 'deck' && game.hasProfiles && (
+            <div className="card p-[18px]">
+              <p className="eyebrow text-brand-text mb-2">Decky Loader plugin</p>
+              <p className="text-sm text-[#a9b6c6] mb-2">On the Deck itself, the DeckTune plugin applies these presets from the Quick Access Menu in one tap.</p>
+              <a href="#/guide" className="text-sm font-semibold text-brand-text hover:text-[#b3d8ff] inline-flex items-center min-h-9">Get the plugin →</a>
+            </div>
+          )}
+        </aside>
       </div>
-
-      {!game.hasProfiles ? <NoPresets game={game} device={device} />
-        : profilesFailed ? <ErrorRow text="Couldn't load this game's presets." onRetry={retryProfiles} />
-          : !profiles ? <div className="skeleton h-72 rounded-2xl" />
-            : <Presets profiles={profiles} game={reportGame} device={device} facts={f} own={own} onSwitch={setDevice} />}
-
-      {(profiles || gameReports.length > 0) && (
-        <CompareHandhelds key={device} profiles={profiles ?? null} verified={f?.deck ?? 0} reports={gameReports} device={device} own={own} />
-      )}
-
-      <GameReports game={reportGame} reports={gameReports} device={device} batteryEstimate={batteryEstimate} />
     </div>
   );
 }
 
-function Facts({ facts, loaded }: { facts?: GameFacts; loaded: boolean }) {
-  if (!loaded) return <div className="flex gap-2"><div className="skeleton h-7 w-28 rounded-full" /><div className="skeleton h-7 w-36 rounded-full" /></div>;
+// The game's facts as a SteamDB-style key/value table.
+function GameInfo({ appId, facts, meta, generated }: { appId: number; facts?: GameFacts; meta?: CatalogGame; generated?: string }) {
+  const deck = facts?.deck === 3 ? ['Verified', 'text-[#6fd35a]'] : facts?.deck === 2 ? ['Playable', 'text-[#e8b72c]'] : facts?.deck === 1 ? ['Unsupported', 'text-[#ff8f8f]'] : ['Not rated', 'text-faint'];
+  const rows: [string, ReactNode][] = [
+    ['App ID', <span className="num text-[13px]">{appId}</span>],
+    ...(meta ? [
+      ['Released', <span className="num text-[13px]">{formatDate(meta.released)}</span>] as [string, ReactNode],
+      ['Steam reviews', meta.reviews === 0 ? <span className="text-faint">None yet</span>
+        : <span className="num text-[13px]"><span style={{ color: reviewTone(meta.positivePct) }}>{meta.positivePct}%</span> · {meta.reviews.toLocaleString('en-US')}</span>] as [string, ReactNode],
+    ] : []),
+    ['ProtonDB tier', facts?.tier ? <TierBadge tier={facts.tier} /> : <span className="text-faint">Not rated</span>],
+    ...(facts?.tier ? [
+      ['Trending', <TierBadge tier={facts.trending} />] as [string, ReactNode],
+      ['ProtonDB reports', <span className="num text-[13px]">{facts.reports.toLocaleString('en-US')} · {facts.confidence}</span>] as [string, ReactNode],
+    ] : []),
+    ['Steam Deck', <span className={`text-[13px] font-semibold ${deck[1]}`}>{deck[0]}</span>],
+    ...(generated ? [['Presets built', <span className="num text-[13px]">{generated}</span>] as [string, ReactNode]] : []),
+  ];
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex gap-2 flex-wrap items-center">
-        <TierBadge tier={facts?.tier || 'unrated'} large />
-        <span className="caption">
-          {facts?.tier ? `${facts.reports.toLocaleString('en-US')} ProtonDB reports · ${facts.confidence} confidence · trending ${facts.trending}` : facts ? 'No ProtonDB reports yet' : 'ProtonDB rating not tracked for this game yet'}
+    <div className="rounded-lg border border-border bg-[#0f161f] overflow-hidden">
+      <p className="px-3.5 py-2.5 bg-panel border-b border-border eyebrow text-faint">Game info</p>
+      <dl className="text-sm">
+        {rows.map(([k, v], i) => (
+          <div key={k} className={`flex justify-between items-center gap-3 px-3.5 py-2.5 ${i < rows.length - 1 ? 'border-b border-[#1a2533]' : ''}`}>
+            <dt className="text-muted-foreground">{k}</dt>
+            <dd className="text-right">{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function Facts({ facts, loaded, meta }: { facts?: GameFacts; loaded: boolean; meta?: CatalogGame }) {
+  if (!loaded) return <div className="flex gap-2"><div className="skeleton h-8 w-40 rounded-md" /><div className="skeleton h-8 w-44 rounded-md" /></div>;
+  const chip = 'inline-flex items-center gap-2 px-2.5 py-1.5 rounded-md border border-[#263449] bg-card/80 text-[13px]';
+  return (
+    <div className="flex gap-2 flex-wrap items-center">
+      <span className={chip}>
+        <TierBadge tier={facts?.tier || 'unrated'} />
+        <span className="text-[#a9b6c6]">
+          {facts?.tier ? `ProtonDB${facts.trending && facts.trending !== facts.tier ? ` · trending ${capitalize(facts.trending)}` : ''}` : facts ? 'No ProtonDB reports yet' : 'ProtonDB not tracked yet'}
         </span>
-      </div>
-      <DeckVerifiedLine facts={facts} />
+      </span>
+      <span className={chip}><DeckVerifiedLine facts={facts} /></span>
+      {meta && meta.reviews > 0 && (
+        <span className={`${chip} text-[#a9b6c6]`}>
+          <span className="num font-semibold" style={{ color: reviewTone(meta.positivePct) }}>{meta.positivePct}%</span>
+          of {meta.reviews.toLocaleString('en-US')} Steam reviews
+        </span>
+      )}
     </div>
   );
 }
 
 function NoPresets({ game, device }: { game: GameInfo; device: DeviceId }) {
   return (
-    <div className="flex flex-col items-center gap-4 rounded-2xl bg-card border border-border p-8 sm:p-12 text-center">
-      <div className="w-14 h-14 rounded-2xl bg-brand/10 flex items-center justify-center">
-        <Icon name="sliders-horizontal" className="w-7 h-7 text-brand-text" />
-      </div>
-      <h2 className="font-heading text-xl font-semibold">No DeckTune presets for this game yet</h2>
+    <div className="flex flex-col items-center gap-4 card p-8 sm:p-12 text-center">
+      <Icon name="sliders-horizontal" className="w-7 h-7 text-brand-text" />
+      <h2 className="font-heading text-2xl font-bold">No DeckTune presets for this game yet</h2>
       <p className="text-muted-foreground max-w-lg">
         Player reports below are the best guide for now. If you've played it, share the settings that worked on your {getHandheld(device).name}, and see <a className="text-brand-text hover:underline" href="#/guide">Tune it yourself</a> for a method that works for any game.
       </p>
@@ -146,11 +208,7 @@ function NoPresets({ game, device }: { game: GameInfo; device: DeviceId }) {
   );
 }
 
-const LOOK: Record<ProfileKind, { icon: string; title: string; tone: string; ring: string }> = {
-  MaxBattery: { icon: 'battery-full', title: 'Max Battery', tone: 'text-emerald-400', ring: 'border-emerald-400 bg-emerald-400/10' },
-  Optimal: { icon: 'gauge', title: 'Optimal', tone: 'text-sky-400', ring: 'border-sky-400 bg-sky-400/10' },
-  MaxPerformance: { icon: 'zap', title: 'Max Performance', tone: 'text-orange-400', ring: 'border-orange-400 bg-orange-400/10' },
-};
+const LOOK = PRESET_LOOK;
 
 function Presets({ profiles, game, device, facts, own, onSwitch }: {
   profiles: GameProfiles; game: { appId: number; name: string; hasPresets: boolean }; device: DeviceId; facts?: GameFacts; own: Own;
@@ -181,7 +239,7 @@ function Presets({ profiles, game, device, facts, own, onSwitch }: {
     <section className="flex flex-col gap-4">
       <div className="flex items-end justify-between gap-3 flex-wrap">
         <div className="flex flex-col gap-1 max-w-3xl">
-          <h2 className="font-heading text-2xl font-semibold">{name} presets</h2>
+          <h2 className="font-heading text-[28px] font-bold leading-tight text-[#f2f6fa]">{name} presets</h2>
           <p className="text-muted-foreground">{set.summary}</p>
           <Basis set={set} />
         </div>
@@ -196,16 +254,15 @@ function Presets({ profiles, game, device, facts, own, onSwitch }: {
           const votes = t ? t.up + t.down : 0;
           return (
             <button key={kind} type="button" role="tab" aria-selected={active} onClick={() => setTab(kind)}
-              className={`flex flex-col items-start gap-2 rounded-xl border p-4 text-left cursor-pointer transition-all duration-150 active:scale-[0.98] ${active ? look.ring : 'border-border bg-card hover:border-muted-foreground/40'}`}>
-              <span className="flex items-center gap-2">
-                <Icon name={look.icon} className={`w-4 h-4 ${look.tone}`} />
-                <span className="font-heading font-semibold">{look.title}</span>
+              className={`relative overflow-hidden flex flex-col items-start gap-2.5 rounded-lg border p-4 pt-[18px] text-left cursor-pointer transition-colors duration-150 ${active ? look.active : 'border-border bg-card hover:border-[#3d5878]'}`}>
+              <span className="absolute inset-x-0 top-0 h-[3px]" style={{ background: look.color }} />
+              <span className="flex items-center gap-2 font-bold">
+                <Icon name={look.icon} className={`w-4 h-4 ${look.text}`} />
+                {look.title}
               </span>
-              <span className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                <span className="font-medium tabular-nums">{set[kind].expectedFps}</span>
-                <span className="text-muted-foreground tabular-nums inline-flex items-center gap-1">
-                  <Icon name="battery-full" className="w-3.5 h-3.5" /> {batteryRange(wh, set[kind].drawWatts)}
-                </span>
+              <span className="flex flex-wrap gap-x-5 gap-y-1">
+                <span><span className="block eyebrow text-[10px] text-faint">Expected</span><span className="num text-base font-semibold text-[#f2f6fa]">{set[kind].expectedFps}</span></span>
+                <span><span className="block eyebrow text-[10px] text-faint">Battery</span><span className="num text-base font-semibold text-[#f2f6fa]">{batteryRange(wh, set[kind].drawWatts)}</span></span>
               </span>
               {votes >= 3 && (
                 <span className={`text-xs tabular-nums ${t!.up / votes >= 0.7 ? 'text-emerald-300' : t!.up / votes >= 0.4 ? 'text-amber-200' : 'text-rose-300'}`}>
@@ -222,9 +279,11 @@ function Presets({ profiles, game, device, facts, own, onSwitch }: {
       <PresetVote appId={game.appId} device={device} kind={tab} game={game} tallies={tallies} onTallies={setFeedback} />
 
       {set.knownIssues.length > 0 && (
-        <div className="flex flex-col gap-2 rounded-2xl bg-amber-400/5 border border-amber-400/20 p-5">
-          <p className="flex items-center gap-2 font-semibold"><Icon name="triangle-alert" className="w-4 h-4 text-amber-300" /> Known issues</p>
-          {set.knownIssues.map((i) => <p key={i} className="text-muted-foreground">• {i}</p>)}
+        <div className="flex flex-col gap-2 rounded-lg bg-[#e8b72c]/[0.04] border border-[#e8b72c]/30 px-[18px] py-4">
+          <p className="flex items-center gap-2 font-bold text-[#f0cf6b]"><Icon name="triangle-alert" className="w-4 h-4" /> Known issues</p>
+          <ul className="list-disc pl-5 flex flex-col gap-1 text-sm text-[#c9d3df]">
+            {set.knownIssues.map((i) => <li key={i}>{i}</li>)}
+          </ul>
         </div>
       )}
 
@@ -276,8 +335,8 @@ function PresetVote({ appId, device, kind, game, tallies, onTallies }: {
     const up = answer === 'up';
     return (
       <button type="button" disabled={busy} aria-pressed={on} onClick={() => cast(answer)}
-        className={`inline-flex items-center gap-2 min-h-10 px-3.5 rounded-xl border text-sm font-medium tabular-nums cursor-pointer transition-all duration-150 active:scale-[0.97] disabled:opacity-60 ${
-          on ? (up ? 'border-emerald-400/60 bg-emerald-400/15 text-emerald-200' : 'border-rose-400/60 bg-rose-500/15 text-rose-200') : 'border-border text-muted-foreground hover:text-foreground hover:border-muted-foreground/50'}`}>
+        className={`inline-flex items-center gap-2 min-h-10 px-3.5 rounded-md border text-sm font-semibold num cursor-pointer transition-colors duration-150 disabled:opacity-60 ${
+          on ? (up ? 'border-[#4ade80] bg-[#4ade80]/12 text-[#f2f6fa]' : 'border-[#ff7b7b] bg-[#ff7b7b]/12 text-[#f2f6fa]') : 'border-border-strong text-[#a9b6c6] hover:text-foreground hover:bg-muted'}`}>
         <Icon name={up ? 'thumbs-up' : 'thumbs-down'} className="w-4 h-4" />
         {up ? 'Worked' : 'Didn’t'} · {up ? t.up : t.down}
       </button>
@@ -285,9 +344,9 @@ function PresetVote({ appId, device, kind, game, tallies, onTallies }: {
   };
 
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-border bg-muted/25 px-4 py-3.5">
+    <div className="flex flex-col gap-3 rounded-lg border border-border bg-[#0f161f] px-[18px] py-3.5">
       <div className="flex flex-wrap items-center gap-3">
-        <p className="flex-1 min-w-[14rem] text-sm font-medium">Did the {LOOK[kind].title} preset work on your {getHandheld(device).shortName}?</p>
+        <p className="flex-1 min-w-[14rem] font-semibold">Did the {LOOK[kind].title} preset work on your {getHandheld(device).shortName}?</p>
         <div className="flex gap-2">{btn('up')}{btn('down')}</div>
       </div>
       {failed && <p className="text-xs text-rose-300">Couldn\u’t save your answer. Try again.</p>}
@@ -313,7 +372,7 @@ function Basis({ set }: { set: ProfileViewSet }) {
   const [icon, label, tone] = look;
   return (
     <div className="flex items-start gap-2 flex-wrap pt-1">
-      <span className={`inline-flex items-center gap-1.5 rounded-xl sm:rounded-full border px-2.5 py-1 max-w-full text-xs font-semibold ${tone}`}>
+      <span className={`inline-flex items-center gap-1.5 rounded-sm border px-2 py-1 max-w-full text-xs font-semibold ${tone}`}>
         <Icon name={icon} className="w-3.5 h-3.5" />
         {set.confidence ? `${label} · ${set.confidence} confidence` : label}
       </span>
@@ -325,47 +384,47 @@ function Basis({ set }: { set: ProfileViewSet }) {
 function Detail({ kind, p }: { kind: ProfileKind; p: ProfileView }) {
   const look = LOOK[kind];
   const settings = p.inGameSettings.filter((s, i, all) => s.Name.toLowerCase() !== 'resolution' && all.findIndex((x) => x.Name === s.Name) === i);
+  const quiet = (v: string) => /^(off|none|disabled)$/i.test(v.trim());
   return (
-    <div key={kind} className="flex flex-col gap-5 rounded-2xl bg-card border border-border p-5 sm:p-6 shadow-xl shadow-black/20 fade-in">
-      <p className="text-muted-foreground">{p.notes}</p>
-
-      <div className="flex flex-col gap-3">
-        <p className={`eyebrow ${look.tone}`}>{look.title} · {p.systemTitle}</p>
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-          {p.system.map((s) => <Stat key={s.label} icon={s.icon} label={s.label} value={s.value} />)}
-        </div>
+    <div key={kind} className="rounded-lg bg-card border border-border overflow-hidden fade-in">
+      <div className="flex items-center gap-2.5 px-[18px] py-3 bg-panel border-b border-border">
+        <span className="w-2 h-2 rounded-[2px]" style={{ background: look.color }} />
+        <span className="font-bold">{look.title}</span>
       </div>
-
-      <div className="flex flex-col gap-3">
-        <p className="eyebrow text-muted-foreground">In-game graphics</p>
-        <div className="rounded-xl border border-border divide-y divide-border overflow-hidden">
-          <div className="flex justify-between gap-4 px-4 py-2.5 bg-muted/40 text-sm">
-            <span className="text-muted-foreground">Resolution</span>
-            <span className="font-medium text-right">{p.resolution}</span>
-          </div>
+      <div className="flex flex-wrap">
+        <div className="flex-[1_1_320px] min-w-0 px-[18px] py-4 md:border-r border-[#1a2533]">
+          <p className="eyebrow text-faint mb-1">{p.systemTitle}</p>
+          {p.system.map((s) => <Stat key={s.label} label={s.label} value={s.value} />)}
+        </div>
+        <div className="flex-[1_1_320px] min-w-0 px-[18px] py-4">
+          <p className="eyebrow text-faint mb-1">In-game graphics</p>
+          <Stat label="Resolution" value={p.resolution} />
           {settings.map((s) => (
-            <div key={s.Name} className="flex justify-between gap-4 px-4 py-2.5 text-sm">
-              <span className="text-muted-foreground">{s.Name}</span>
-              <span className="font-medium text-right">{s.Value}</span>
+            <div key={s.Name} className="flex items-baseline justify-between gap-4 py-2 border-b border-border/70">
+              <span className="text-sm text-[#c9d3df]">{s.Name}</span>
+              <span className={`num text-sm text-right ${quiet(s.Value) ? 'text-faint' : 'text-[#f2f6fa]'}`}>{s.Value}</span>
             </div>
           ))}
         </div>
       </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div className="flex flex-col gap-2 rounded-xl bg-muted/50 p-4 min-w-0">
-          <p className="eyebrow text-muted-foreground">Launch options</p>
+      <div className="grid grid-cols-1 md:grid-cols-2 border-t border-border">
+        <div className="flex flex-col gap-1.5 px-[18px] py-3.5 min-w-0 md:border-r border-[#1a2533]">
+          <p className="eyebrow text-faint">Launch options</p>
           {p.launchOptions.trim() ? (
             <div className="flex items-center gap-2 min-w-0">
               <code className="font-mono text-sm break-all flex-1 min-w-0">{p.launchOptions}</code>
               <CopyButton text={p.launchOptions} label="Copy launch options" />
             </div>
-          ) : <p>None needed</p>}
+          ) : <p className="text-sm text-muted-foreground">None needed</p>}
         </div>
-        <div className="flex flex-col gap-2 rounded-xl bg-muted/50 p-4">
-          <p className="eyebrow text-muted-foreground">{p.compatTitle}</p>
-          <p>{p.compat}</p>
+        <div className="flex flex-col gap-1.5 px-[18px] py-3.5 border-t md:border-t-0 border-[#1a2533]">
+          <p className="eyebrow text-faint">{p.compatTitle}</p>
+          <p className="text-sm">{p.compat}</p>
         </div>
+      </div>
+      <div className="px-[18px] py-3.5 border-t border-border">
+        <p className="eyebrow text-faint mb-1">Why these settings</p>
+        <p className="text-sm text-[#c9d3df] max-w-[820px]">{p.notes}</p>
       </div>
     </div>
   );

@@ -38,15 +38,12 @@ export function GitHubMark({ className = 'w-4 h-4' }: { className?: string }) {
   );
 }
 
-export function SectionHeader({ icon, title, subtitle, action }: { icon: string; title: string; subtitle?: string; action?: ReactNode }) {
+export function SectionHeader({ title, subtitle, action }: { icon?: string; title: string; subtitle?: string; action?: ReactNode }) {
   return (
-    <div className="flex items-center gap-3 flex-wrap">
-      <div className="w-9 h-9 rounded-lg bg-brand/10 flex items-center justify-center shrink-0">
-        <Icon name={icon} className="w-4 h-4 text-brand-text" />
-      </div>
+    <div className="flex items-end gap-x-4 gap-y-2 flex-wrap">
       <div className="flex-1 min-w-0">
-        <h2 className="font-heading text-xl font-semibold leading-tight">{title}</h2>
-        {subtitle && <p className="caption">{subtitle}</p>}
+        <h2 className="font-heading text-[26px] font-bold leading-tight text-[#f2f6fa]">{title}</h2>
+        {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
       </div>
       {action}
     </div>
@@ -63,8 +60,8 @@ export function GameArt({ appId, name, image, className = '' }: { appId: number;
 
   return (
     <div className={`relative overflow-hidden bg-muted ${className}`}>
-      <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-[#1a2b4a] via-[#14203a] to-[#0d1424]" aria-hidden="true">
-        <span className="font-heading text-3xl font-bold tracking-wider text-brand-text/70">{initials}</span>
+      <div className="absolute inset-0 flex items-center justify-center bg-[#16202d]" aria-hidden="true">
+        <span className="font-heading text-2xl font-bold tracking-wider text-faint">{initials}</span>
       </div>
       {index < urls.length && (
         <img
@@ -82,11 +79,11 @@ export function GameArt({ appId, name, image, className = '' }: { appId: number;
 }
 
 const TIER_TONES: Record<string, string> = {
-  platinum: 'bg-[#b4c7dc]/15 text-[#c9d8ea] border-[#b4c7dc]/40',
-  gold: 'bg-[#cfb53b]/15 text-[#e3cc5c] border-[#cfb53b]/40',
-  silver: 'bg-[#a6a6a6]/15 text-[#c4c4c4] border-[#a6a6a6]/40',
-  bronze: 'bg-[#cd7f32]/15 text-[#e09a55] border-[#cd7f32]/40',
-  borked: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
+  platinum: 'bg-[#c3d3e6]/8 text-[#c3d3e6] border-[#c3d3e6]/45',
+  gold: 'bg-[#e0c04a]/8 text-[#e0c04a] border-[#e0c04a]/45',
+  silver: 'bg-[#b5b5b5]/8 text-[#c4c4c4] border-[#b5b5b5]/45',
+  bronze: 'bg-[#d58e4c]/8 text-[#e09a55] border-[#d58e4c]/45',
+  borked: 'bg-[#ff7b7b]/8 text-[#ff8f8f] border-[#ff7b7b]/45',
 };
 
 export const normalizeTier = (t?: string) => (t?.trim().toLowerCase() || 'unrated');
@@ -96,16 +93,16 @@ export const capitalize = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : 
 export function TierBadge({ tier, large = false }: { tier?: string; large?: boolean }) {
   const t = normalizeTier(tier);
   return (
-    <span className={`inline-flex items-center rounded-full border font-semibold uppercase tracking-wider ${TIER_TONES[t] ?? 'bg-muted text-muted-foreground border-border'} ${large ? 'px-3 py-1 text-xs' : 'px-2 py-0.5 text-[10px]'}`}>
-      {capitalize(t)}
+    <span className={`inline-flex items-center rounded-sm border font-mono font-semibold uppercase tracking-[0.08em] ${TIER_TONES[t] ?? 'bg-muted text-muted-foreground border-border-strong'} ${large ? 'px-2 py-0.5 text-[11px]' : 'px-1.5 py-px text-[10px]'}`}>
+      {t}
     </span>
   );
 }
 
 export function DeckVerifiedLine({ facts }: { facts?: GameFacts }) {
-  const [icon, label, tone] = facts?.deck === 3 ? ['circle-check', 'Steam Deck Verified', 'text-emerald-400']
-    : facts?.deck === 2 ? ['circle-alert', 'Steam Deck Playable', 'text-amber-300']
-      : facts?.deck === 1 ? ['circle-x', 'Unsupported on Steam Deck', 'text-rose-400']
+  const [icon, label, tone] = facts?.deck === 3 ? ['circle-check', 'Steam Deck Verified', 'text-[#6fd35a]']
+    : facts?.deck === 2 ? ['circle-alert', 'Steam Deck Playable', 'text-[#e8b72c]']
+      : facts?.deck === 1 ? ['circle-x', 'Unsupported on Steam Deck', 'text-[#ff8f8f]']
         : ['circle-help', facts ? 'Not yet reviewed by Valve' : 'Steam Deck rating not tracked yet', 'text-muted-foreground'];
   return (
     <div className={`flex items-center gap-2 text-sm font-medium ${tone}`}>
@@ -140,10 +137,10 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
 
 export function EmptyState({ icon, title, body, children }: { icon: string; title: string; body?: string; children?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-border p-10 text-center">
+    <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border-strong bg-panel/60 p-10 text-center">
       <Icon name={icon} className="w-7 h-7 text-muted-foreground" />
       <p className="font-semibold">{title}</p>
-      {body && <p className="caption max-w-sm">{body}</p>}
+      {body && <p className="text-sm text-muted-foreground max-w-sm">{body}</p>}
       {children}
     </div>
   );
@@ -151,7 +148,7 @@ export function EmptyState({ icon, title, body, children }: { icon: string; titl
 
 export function ErrorRow({ text, onRetry }: { text: string; onRetry: () => void }) {
   return (
-    <div className="flex items-center gap-3 card rounded-xl p-4">
+    <div className="flex items-center gap-3 card p-4">
       <Icon name="wifi-off" className="w-4 h-4 text-amber-400 shrink-0" />
       <p className="flex-1 text-sm">{text}</p>
       <button type="button" className="btn-outline" onClick={onRetry}>Try again</button>
@@ -159,25 +156,52 @@ export function ErrorRow({ text, onRetry }: { text: string; onRetry: () => void 
   );
 }
 
-export function BackLink({ label = 'All games' }: { label?: string }) {
+// A breadcrumb back to the game list: "GAMES / Elden Ring".
+export function BackLink({ label = 'Games', current }: { label?: string; current?: string }) {
   return (
-    <a href="#/" className="btn-ghost self-start -ml-3">
-      <Icon name="arrow-left" />
-      {label}
-    </a>
+    <nav aria-label="Breadcrumb" className="flex items-center gap-2 eyebrow text-faint min-w-0">
+      <a href="#/" className="text-muted-foreground hover:text-foreground min-h-8 inline-flex items-center">{label}</a>
+      {current && <><span aria-hidden="true">/</span><span className="text-[#c9d3df] truncate">{current}</span></>}
+    </nav>
   );
 }
 
-export function Stat({ icon, label, value }: { icon: string; label: string; value: string }) {
+// One row of a settings readout, like a line in the Deck's Quick Access menu.
+export function Stat({ label, value }: { icon?: string; label: string; value: string }) {
   return (
-    <div className="flex items-center gap-3 rounded-xl bg-muted/50 p-3 min-w-0">
-      <div className="w-9 h-9 rounded-lg bg-background/60 flex items-center justify-center shrink-0">
-        <Icon name={icon} className="w-4 h-4 text-muted-foreground" />
-      </div>
-      <div className="min-w-0">
-        <p className="caption">{label}</p>
-        <p className="text-sm font-semibold break-words">{value}</p>
-      </div>
+    <div className="flex items-baseline justify-between gap-4 py-2 border-b border-border/70 min-w-0">
+      <span className="text-sm text-[#c9d3df] shrink-0">{label}</span>
+      <span className="num text-sm text-[#f2f6fa] text-right break-words min-w-0">{value}</span>
     </div>
   );
 }
+
+// The three presets' colours, the same everywhere: green for battery, the brand blue for Optimal,
+// orange for performance.
+export const PRESET_LOOK = {
+  MaxBattery: { icon: 'battery-full', title: 'Max Battery', short: 'Battery', color: '#4ade80', text: 'text-[#4ade80]', active: 'border-[#4ade80] bg-[#4ade80]/8' },
+  Optimal: { icon: 'gauge', title: 'Optimal', short: 'Optimal', color: '#5aa9ff', text: 'text-brand-text', active: 'border-brand bg-brand/8' },
+  MaxPerformance: { icon: 'zap', title: 'Max Performance', short: 'Perf.', color: '#fb923c', text: 'text-[#fb923c]', active: 'border-[#fb923c] bg-[#fb923c]/8' },
+} as const;
+
+// Three small bars in the preset colours: "this game has DeckTune presets".
+export function PresetPips() {
+  return (
+    <span className="inline-flex gap-[3px]" aria-hidden="true">
+      <span className="w-2 h-3.5 rounded-[2px] bg-[#4ade80]" />
+      <span className="w-2 h-3.5 rounded-[2px] bg-brand" />
+      <span className="w-2 h-3.5 rounded-[2px] bg-[#fb923c]" />
+    </span>
+  );
+}
+
+// Steam Deck Verified status as one short coloured line.
+export function DeckStatus({ deck }: { deck?: number }) {
+  if (deck === 3) return <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#6fd35a]"><Icon name="check" className="w-3.5 h-3.5" />Verified</span>;
+  if (deck === 2) return <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#e8b72c]"><Icon name="info" className="w-3.5 h-3.5" />Playable</span>;
+  if (deck === 1) return <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#ff8f8f]"><Icon name="circle-x" className="w-3.5 h-3.5" />Unsupported</span>;
+  return <span className="text-[13px] text-faint">Not rated</span>;
+}
+
+// Steam's positive-review colour bands.
+export const reviewTone = (pct: number) => (pct >= 80 ? '#7cbcff' : pct >= 50 ? '#e8b72c' : '#ff8f8f');

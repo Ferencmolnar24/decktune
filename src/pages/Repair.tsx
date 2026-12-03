@@ -46,16 +46,16 @@ export default function RepairPage() {
       <BackLink />
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
         <div className="flex flex-col gap-3 max-w-3xl">
-          <span className="self-start inline-flex items-center rounded-full border border-brand/50 bg-brand/10 px-3 py-1 eyebrow text-brand-text">Interactive 3D</span>
+          <span className="self-start inline-flex items-center rounded-sm border border-brand/50 bg-brand/10 px-3 py-1 eyebrow text-brand-text">Interactive 3D</span>
           <h1 className="font-heading font-bold uppercase leading-[0.95] text-4xl sm:text-5xl">Repair & upgrade</h1>
           <p className="text-lg text-muted-foreground">Swap parts yourself, one step at a time. Each step animates on a 3D Steam Deck built from Valve's official CAD, and every procedure follows Valve's official iFixit guide for your model.</p>
         </div>
         <div className="flex flex-col gap-2 shrink-0">
           <p className="eyebrow text-muted-foreground">Your Deck</p>
-          <div className="flex items-center gap-1 p-1 rounded-full bg-card border border-border self-start">
+          <div className="flex items-center gap-1 p-1 rounded-md bg-card border border-border self-start">
             {(['lcd', 'oled'] as const).map((g) => (
               <button key={g} type="button" onClick={() => { if (device !== g) { setDevice(g); setIndex(0); } }}
-                className={`px-4 h-9 rounded-full text-sm font-medium cursor-pointer transition-colors duration-150 ${device === g ? 'bg-brand text-white' : 'text-muted-foreground hover:text-foreground'}`}>
+                className={`px-4 h-9 rounded-sm text-sm font-medium cursor-pointer transition-colors duration-150 ${device === g ? 'bg-brand text-on-brand' : 'text-muted-foreground hover:text-foreground'}`}>
                 {getHandheld(g).name}
               </button>
             ))}
@@ -78,7 +78,7 @@ export default function RepairPage() {
             <button key={id} type="button" onClick={() => { setGuideId(id); setIndex(0); }}
               className={`flex flex-col items-start gap-3 rounded-2xl border p-4 text-left cursor-pointer transition-all duration-150 active:scale-[0.98] ${active ? 'border-brand bg-brand/10 shadow-lg shadow-brand/10' : 'border-border bg-card hover:border-muted-foreground/40'}`}>
               <span className="flex items-center gap-3 w-full">
-                <span className={`${active ? 'bg-brand text-white' : 'bg-brand/10 text-brand-text'} w-10 h-10 rounded-xl flex items-center justify-center shrink-0`}>
+                <span className={`${active ? 'bg-brand text-on-brand' : 'bg-brand/10 text-brand-text'} w-10 h-10 rounded-xl flex items-center justify-center shrink-0`}>
                   <Icon name={option.icon} />
                 </span>
                 <span className="min-w-0 flex-1">
@@ -112,7 +112,7 @@ export default function RepairPage() {
               return (
                 <button key={`${guide.id}-${n}`} type="button" onClick={() => setIndex(n)}
                   className={`flex items-center gap-3 w-full text-left px-4 py-3 cursor-pointer transition-colors ${state === 'current' ? 'bg-brand/10' : 'hover:bg-muted/40'}`}>
-                  <span className={`${state === 'done' ? 'bg-emerald-500/15 text-emerald-400' : state === 'current' ? 'bg-brand text-white' : 'bg-muted text-muted-foreground'} w-7 h-7 rounded-full flex items-center justify-center shrink-0`}>
+                  <span className={`${state === 'done' ? 'bg-emerald-500/15 text-emerald-400' : state === 'current' ? 'bg-brand text-on-brand' : 'bg-muted text-muted-foreground'} w-7 h-7 rounded-full flex items-center justify-center shrink-0`}>
                     {state === 'done' ? <Icon name="check" /> : <span className="text-xs font-bold tabular-nums">{n + 1}</span>}
                   </span>
                   <span className={`text-sm flex-1 ${state === 'current' ? 'font-semibold' : state === 'done' ? 'text-muted-foreground' : ''}`}>{s.title}</span>
@@ -130,7 +130,7 @@ export default function RepairPage() {
             </div>
             <div className="flex flex-col gap-2">
               <p className="eyebrow text-muted-foreground">Tools</p>
-              <div className="flex flex-wrap gap-1.5">{guide.tools.map((t) => <span key={t} className="rounded-full bg-muted/60 px-2.5 py-1 text-xs font-medium">{t}</span>)}</div>
+              <div className="flex flex-wrap gap-1.5">{guide.tools.map((t) => <span key={t} className="rounded-sm bg-muted/60 px-2.5 py-1 text-xs font-medium">{t}</span>)}</div>
             </div>
             <div className="flex items-start gap-2.5 rounded-xl bg-muted/40 p-3">
               <Icon name="shield-check" className="w-4 h-4 text-brand-text shrink-0 mt-0.5" />
@@ -163,7 +163,7 @@ function StepPanel({ guide, index, onIndex }: { guide: RepairGuide; index: numbe
         {step.tools.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {step.tools.map((t) => (
-              <span key={t} className="inline-flex items-center gap-1.5 rounded-full bg-muted/60 px-2.5 py-1 text-xs font-medium">
+              <span key={t} className="inline-flex items-center gap-1.5 rounded-sm bg-muted/60 px-2.5 py-1 text-xs font-medium">
                 <Icon name="wrench" className="w-3.5 h-3.5 text-brand-text" /> {t}
               </span>
             ))}

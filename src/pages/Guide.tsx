@@ -27,7 +27,7 @@ export function GuidePage() {
       <SettingsReference model={model} />
       <Symptoms model={model} />
       <Method model={model} />
-      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 rounded-2xl border border-brand/40 bg-gradient-to-br from-brand/15 to-transparent p-5 sm:p-6">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 rounded-lg border border-brand/40 bg-brand/[0.06] p-5 sm:p-6">
         <div className="w-12 h-12 rounded-2xl bg-brand/20 flex items-center justify-center shrink-0">
           <Icon name="users" className="w-6 h-6 text-brand-text" />
         </div>
@@ -66,7 +66,7 @@ function YourHandheld({ model }: { model: DeckModel }) {
             <div className="flex flex-wrap gap-2">
               {MODELS.filter((x) => x.generation === h.id).map((x) => (
                 <button key={x.id} type="button" onClick={() => { setModelId(x.id); setDevice(x.generation); }}
-                  className={`min-h-10 px-4 rounded-xl border text-sm font-medium cursor-pointer transition-colors duration-150 ${x.id === model.id ? 'bg-brand text-white border-brand' : 'bg-muted/40 border-border hover:border-brand'}`}>
+                  className={`min-h-10 px-4 rounded-xl border text-sm font-medium cursor-pointer transition-colors duration-150 ${x.id === model.id ? 'bg-brand text-on-brand border-brand' : 'bg-muted/40 border-border hover:border-brand'}`}>
                   {x.name}
                 </button>
               ))}

@@ -27,7 +27,7 @@ export function ReportCard({ report, showGame = false }: { report: Report; showG
           <p className="text-sm"><span className="font-medium">{r.user}</span> <span className="text-muted-foreground">· {getHandheld(r.device).name}{r.os ? ` · ${r.os}` : ''}</span></p>
           <p className="caption">{timeAgo(r.created)}{r.edited && ' · edited'}</p>
         </div>
-        <span className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold ${rating.tone}`}>{rating.label}</span>
+        <span className={`shrink-0 rounded-sm border px-2 py-0.5 text-xs font-semibold ${rating.tone}`}>{rating.label}</span>
       </header>
 
       <div className="flex gap-2 flex-wrap">
