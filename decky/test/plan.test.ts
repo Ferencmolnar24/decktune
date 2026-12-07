@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { deltaFor, launchOptionsFor, pickRefresh, planFor, presetsFor, scalingFor, FILTER, SCALER } from '../src/plan.ts';
+import { deltaFor, fitFps, launchOptionsFor, pickRefresh, planFor, presetsFor, scalingFor, FILTER, SCALER } from '../src/plan.ts';
 import { PROFILE_KINDS, type DeckProfile, type GameProfiles } from '../src/shared/profiles.ts';
 
 const base: DeckProfile = {
@@ -35,9 +35,10 @@ test('out-of-range values are clamped to what the Deck can do', () => {
 
 test('no frame limit and no TDP turn those limits off', () => {
   const d = deltaFor(planFor(p({ FrameLimit: 0, TdpLimitWatts: 0, RefreshRateHz: 90 }), 'oled'));
-  assert.equal(d.fpsLimitEnabled, false);
   assert.equal(d.tdpLimitEnabled, false);
   assert.equal(d.fpsLimit, undefined);
+  assert.equal(d.fpsLimitEnabled, undefined, 'the frame limit goes in its own message, after the refresh rate');
+  assert.deepEqual(fitFps(0, 90, [30, 45]), { enabled: false, fps: 90 });
   assert.equal(d.tdpLimit, undefined);
   assert.equal(d.refreshHz, 90);
 });
@@ -45,6 +46,16 @@ test('no frame limit and no TDP turn those limits off', () => {
 test('a preset with no TDP limit sets full power, so a lower TDP from before does not stay', () => {
   assert.equal(planFor(p({ TdpLimitWatts: 0 }), 'lcd').tdpWatts, 15);
   assert.equal(planFor(p({ TdpLimitWatts: 0 }), 'oled').tdpWatts, 15);
+});
+
+test('the frame limit fits what Steam offers at the new refresh rate', () => {
+  assert.deepEqual(fitFps(40, 40, [10, 20, 40]), { enabled: false, fps: 40 }, 'a limit at the refresh rate is no limit');
+  assert.deepEqual(fitFps(60, 60, [15, 20, 30, 60]), { enabled: false, fps: 60 });
+  assert.deepEqual(fitFps(30, 60, [15, 20, 30, 60]), { enabled: true, fps: 30 });
+  assert.deepEqual(fitFps(30, 60, []), { enabled: true, fps: 30 }, 'Steam reported no options: send the preset value');
+  assert.deepEqual(fitFps(45, 90, [30, 45, 90]), { enabled: true, fps: 45 });
+  assert.deepEqual(fitFps(40, 60, [15, 20, 30, 60]), { enabled: true, fps: 30 }, 'not offered: the next lower one');
+  assert.deepEqual(fitFps(10, 60, [15, 20, 30, 60]), { enabled: true, fps: 15 }, 'below every option: the lowest');
 });
 
 test("Steam's own TDP limit is turned off: DeckTune sets the TDP itself", () => {

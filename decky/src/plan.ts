@@ -81,11 +81,10 @@ export function planFor(p: DeckProfile, device: DeckId): DeckPlan {
   return { refreshHz, fpsLimit: fps, tdpWatts, halfRateShading: !!p.HalfRateShading, ...scalingFor(p.Scaling), adjusted };
 }
 
+// Everything but the frame limit, which steam.ts sends after Steam has moved to this refresh rate.
 export function deltaFor(plan: DeckPlan): PerAppDelta {
   return {
     refreshHz: plan.refreshHz,
-    fpsLimitEnabled: plan.fpsLimit > 0,
-    ...(plan.fpsLimit > 0 ? { fpsLimit: plan.fpsLimit } : {}),
     // DeckTune sets the TDP itself (the backend). Steam's own per-game TDP limit stays off, or Steam
     // would force its value at every launch, even after the player takes the TDP back.
     tdpLimitEnabled: false,
@@ -94,6 +93,18 @@ export function deltaFor(plan: DeckPlan): PerAppDelta {
     scalingScaler: plan.scaler,
     ...(plan.sharpness != null ? { fsrSharpness: plan.sharpness } : {}),
   };
+}
+
+// The frame limit to send once Steam is at `refreshHz`. Steam's slider only offers the limits it
+// reports for the current refresh rate (`options`, empty when it reported none), and quietly
+// changes any other value. A limit at or above the refresh rate is no limit at all, because the
+// screen already caps the game there, so it goes as "limit off".
+export function fitFps(wanted: number, refreshHz: number, options: number[]): { enabled: boolean; fps: number } {
+  if (wanted <= 0 || wanted >= refreshHz) return { enabled: false, fps: Math.min(Math.max(wanted, 0), refreshHz) || refreshHz };
+  const offered = options.filter((o) => o > 0 && o < refreshHz).sort((a, b) => a - b);
+  if (!offered.length || offered.includes(wanted)) return { enabled: true, fps: wanted };
+  const below = offered.filter((o) => o <= wanted);
+  return { enabled: true, fps: below.length ? below[below.length - 1] : offered[0] };
 }
 
 // The preset's launch options, with a Source/GoldSrc "-freq N" matched to the refresh rate DeckTune

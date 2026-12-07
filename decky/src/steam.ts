@@ -12,6 +12,7 @@
 import { findModuleExport } from '@decky/ui';
 import { callable } from '@decky/api';
 import { encodeUpdate, FIELD_NAMES, toBase64, type PerAppDelta } from './perf';
+import { fitFps } from './plan';
 
 const backendLog = callable<[message: string], void>('log');
 export const log = (message: string) => {
@@ -62,6 +63,8 @@ export interface SteamState {
   currentGameId: string;
   activeProfileGameId: string;
   perApp: SteamPerApp;
+  // The frame limits Steam's slider offers at the current refresh rate; empty if not reported.
+  fpsOptions: number[];
   receivedAt: number;
 }
 
@@ -82,10 +85,13 @@ function readState(buffer: ArrayBuffer): SteamState | null {
     const value = pick(perApp, field);
     if (value !== undefined) (out as Record<string, unknown>)[key] = value;
   }
+  const limits = pick(obj, 'limits') ?? {};
+  const options = pick(limits, 'fps_limit_options') ?? limits.fpsLimitOptionsList ?? limits.fps_limit_options_list ?? [];
   return {
     currentGameId: String(pick(obj, 'current_game_id') ?? ''),
     activeProfileGameId: String(pick(obj, 'active_profile_game_id') ?? ''),
     perApp: out,
+    fpsOptions: Array.isArray(options) ? options.map(Number).filter((n) => n > 0) : [],
     receivedAt: Date.now(),
   };
 }
@@ -162,44 +168,62 @@ function mismatches(sent: PerAppDelta, state: SteamState | null): (keyof PerAppD
   const held = state.perApp as Record<string, unknown>;
   return (Object.keys(sent) as (keyof PerAppDelta)[]).filter((k) => {
     if (k === 'perGameProfile' || k === 'tdpLimit' || k === 'tdpLimitEnabled') return false; // TDP is the backend's job
+    if (k === 'fpsLimit' && sent.fpsLimitEnabled === false) return false; // no limit: the number doesn't matter
     if (held[k] === undefined) return false; // Steam didn't report it; can't judge
     return held[k] !== sent[k];
   });
 }
 
-async function waitForState(since: number, ms = 1500): Promise<SteamState | null> {
+// Waits for a state Steam reports after `since` that satisfies `ok`, or returns the latest one.
+async function waitForState(since: number, ok: (s: SteamState) => boolean = () => true, ms = 2000): Promise<SteamState | null> {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    if (latest && latest.receivedAt > since) return latest;
+    if (latest && latest.receivedAt > since && ok(latest)) return latest;
     await pause(100);
   }
   return latest;
 }
 
 export type SteamResult =
-  | { status: 'confirmed' }
-  | { status: 'unconfirmed' } // sent, but Steam's state can't be read to check
-  | { status: 'rejected'; fields: (keyof PerAppDelta)[] };
+  | { status: 'confirmed'; fps: number }
+  | { status: 'unconfirmed'; fps: number } // sent, but Steam's state can't be read to check
+  | { status: 'rejected'; fps: number; fields: (keyof PerAppDelta)[] };
 
-// Turns on the game's own profile, then sends the values, then checks what Steam holds. If Steam
-// didn't take them under the app id, tries once more under the game id Steam itself reports.
-export async function applyToSteam(appId: number, delta: PerAppDelta): Promise<SteamResult> {
+// Steam ties the frame limit to the refresh rate: changing the refresh rate resets the limit, and
+// the limit slider only takes the values it offers at the current rate. Sending both in one message
+// (as 0.3 did) let Steam apply the refresh rate after the limit and drop it. So this goes in steps:
+//   1. turn on the game's own profile,
+//   2. send the refresh rate and the other settings, and wait until Steam reports the new rate,
+//   3. send the frame limit, fitted to the limits Steam now offers,
+//   4. check what Steam holds, and if it didn't take, try once more under the game id Steam reports.
+export async function applyToSteam(appId: number, delta: PerAppDelta, wantedFps: number): Promise<SteamResult> {
   watchSteamState();
   const ids = [String(appId)];
-  let result: SteamResult = { status: 'unconfirmed' };
+  let result: SteamResult = { status: 'unconfirmed', fps: wantedFps };
   for (let attempt = 0; attempt < 2; attempt++) {
     const gameId = ids[attempt];
     if (!gameId) break;
-    const before = Date.now();
+    let since = Date.now();
     await send(gameId, { perApp: { perGameProfile: true } });
-    await pause(300);
+    await waitForState(since, (s) => s.perApp.perGameProfile === true, 800);
+
+    since = Date.now();
     await send(gameId, { perApp: delta });
-    const state = await waitForState(before);
-    const wrong = mismatches(delta, state);
+    const atRefresh = await waitForState(since, (s) => delta.refreshHz == null || s.perApp.refreshHz === delta.refreshHz);
+    await pause(250); // let Steam finish recomputing its frame limit options for the new rate
+
+    const refresh = latest?.perApp.refreshHz ?? delta.refreshHz ?? 60;
+    const fit = fitFps(wantedFps, refresh, latest?.fpsOptions ?? atRefresh?.fpsOptions ?? []);
+    const fpsDelta: PerAppDelta = fit.enabled ? { fpsLimitEnabled: true, fpsLimit: fit.fps } : { fpsLimitEnabled: false };
+    log(`Frame limit: wanted ${wantedFps} at ${refresh} Hz, Steam offers [${(latest?.fpsOptions ?? []).join(', ')}] → ${JSON.stringify(fpsDelta)}`);
+    since = Date.now();
+    await send(gameId, { perApp: fpsDelta });
+    const state = await waitForState(since, (s) => (mismatches(fpsDelta, s) ?? []).length === 0);
+
+    const wrong = mismatches({ ...delta, ...fpsDelta }, state);
     log(`Steam reports after apply: ${JSON.stringify(state)}`);
-    if (wrong == null) return { status: 'unconfirmed' };
-    if (wrong.length === 0) return { status: 'confirmed' };
-    result = { status: 'rejected', fields: wrong };
+    result = wrong == null ? { status: 'unconfirmed', fps: fit.fps } : wrong.length === 0 ? { status: 'confirmed', fps: fit.fps } : { status: 'rejected', fps: fit.fps, fields: wrong };
+    if (result.status !== 'rejected') return result;
     for (const id of [state?.activeProfileGameId, state?.currentGameId]) {
       if (id && id !== '0' && !ids.includes(id)) ids.push(id);
     }

@@ -13,7 +13,10 @@ running and tap **Max Battery**, **Optimal** or **Max Performance**. DeckTune th
   it starts again, DeckTune's come back too.
 - **Frame limit, refresh rate, scaling filter, FSR sharpness and half-rate shading**, in Steam's
   per-game Performance profile. The refresh rate is moved to one the frame limit divides evenly,
-  within the screen's range.
+  within the screen's range. Steam clears the frame limit whenever the refresh rate changes, so
+  DeckTune sends the refresh rate first, waits until Steam reports it, then sends the frame limit,
+  fitted to the limits Steam's slider offers at that rate. A limit equal to the refresh rate is
+  sent as "no limit", since the screen already caps the game there.
 
 Steam's Performance API is undocumented, so DeckTune builds its messages with Steam's own protobuf
 classes (found by their field accessors), reads back what Steam reports, and only says "applied"

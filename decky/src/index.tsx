@@ -55,7 +55,7 @@ async function apply(game: RunningGame, device: DeckId, profile: DeckProfile, ki
   const power = await setPower(target.tdp, target.gpu).catch((e): PowerResult => ({ tdp: null, gpu: null, errors: [String(e)] }));
   let steam: Outcome['steam'];
   try {
-    steam = await applyToSteam(game.appId, deltaFor(plan));
+    steam = await applyToSteam(game.appId, deltaFor(plan), plan.fpsLimit);
   } catch (e) {
     log(`Steam apply failed: ${e}`);
     steam = 'failed';
@@ -68,7 +68,8 @@ async function apply(game: RunningGame, device: DeckId, profile: DeckProfile, ki
 // Says what really took effect, never more.
 function report(kind: ProfileKind, name: string, { plan, power, steam }: Outcome, auto = false) {
   const set = [power.tdp ? `${power.tdp} W TDP` : null, power.gpu ? `GPU ${power.gpu} MHz` : null].filter(Boolean).join(', ');
-  const steamPart = `${plan.fpsLimit > 0 ? `${plan.fpsLimit} fps` : 'no fps limit'} at ${plan.refreshHz} Hz`;
+  const fps = steam !== 'failed' ? steam.fps : plan.fpsLimit;
+  const steamPart = `${fps > 0 ? `${fps} fps` : 'no fps limit'} at ${plan.refreshHz} Hz`;
   const title = `${auto ? 'DeckTune: ' : ''}${KIND_LABEL[kind]}`;
   const problems = power.errors.length ? ` Couldn't set: ${power.errors.join(', ')}.` : '';
   if (steam === 'failed' || steam.status === 'rejected') {
@@ -393,7 +394,7 @@ function RightNow({ appId }: { appId: number }) {
       )}
       {perApp ? (
         <>
-          <PanelSectionRow><Field label="Steam frame limit" focusable={false}>{perApp.fpsLimitEnabled ? `${perApp.fpsLimit ?? '?'} fps` : 'Off'}</Field></PanelSectionRow>
+          <PanelSectionRow><Field label="Steam frame limit" focusable={false}>{perApp.fpsLimitEnabled ? `${perApp.fpsLimit ?? '?'} fps` : perApp.refreshHz ? `${perApp.refreshHz} fps (the screen's rate)` : 'Off'}</Field></PanelSectionRow>
           <PanelSectionRow><Field label="Steam refresh rate" focusable={false}>{perApp.refreshHz ? `${perApp.refreshHz} Hz` : 'Default'}</Field></PanelSectionRow>
           <PanelSectionRow><Field label="Per-game profile" focusable={false}>{perApp.perGameProfile ? 'On' : 'Off'}{ours ? '' : ' (another game)'}</Field></PanelSectionRow>
         </>
